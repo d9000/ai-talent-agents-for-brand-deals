@@ -1,8 +1,10 @@
 # 05 — API Contracts
 
-**Status:** Draft v0.1
+**Status:** Draft v0.2 · 2026-12-01
 
 ---
+
+**Implementation status:** authentication, creators, conversations, messages, deal-sheet reads, approvals, agreements, and the SSE heartbeat are implemented. Agent execution/event publishing and `Idempotency-Key` replay are the next slice.
 
 ## 5.1 Conventions
 

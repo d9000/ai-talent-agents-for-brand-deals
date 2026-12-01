@@ -1,7 +1,4 @@
 import os
-
-os.environ.setdefault("APP_ENV", "test")
-
 from decimal import Decimal
 from uuid import UUID
 
@@ -17,6 +14,11 @@ from app.entities.deal import (
     RateCardItem,
 )
 from app.entities.enums import DeliverableKind, RateUnit
+
+os.environ.setdefault("APP_ENV", "test")
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+if TEST_DATABASE_URL:
+    os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
 
 @pytest.fixture

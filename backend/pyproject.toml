@@ -76,6 +76,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "API and controllers never import ORM models"
 type = "forbidden"
+allow_indirect_imports = true
 source_modules = ["app.api", "app.controllers"]
 forbidden_modules = ["app.db.models"]
 

@@ -4,8 +4,10 @@ from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import health
 from app.api.v1.router import router as v1_router
@@ -57,6 +59,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             code=exc.code,
             title=exc.title,
             detail=exc.detail,
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http_exception(
+        request: Request,
+        exc: StarletteHTTPException,
+    ) -> JSONResponse:
+        code = {
+            401: "UNAUTHENTICATED",
+            403: "FORBIDDEN",
+            404: "NOT_FOUND",
+            405: "METHOD_NOT_ALLOWED",
+            429: "RATE_LIMITED",
+        }.get(exc.status_code, "HTTP_ERROR")
+        return problem_response(
+            request,
+            status_code=exc.status_code,
+            code=code,
+            title=f"HTTP {exc.status_code}",
+            detail=str(exc.detail),
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        logger.info("request_validation_failed", error_count=len(exc.errors()))
+        return problem_response(
+            request,
+            status_code=400,
+            code="VALIDATION_ERROR",
+            title="Invalid request",
+            detail="The request body or parameters are invalid.",
         )
 
     @app.exception_handler(Exception)

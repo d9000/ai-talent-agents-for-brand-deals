@@ -54,6 +54,7 @@ class CreatorRules:
     blocked_categories: tuple[str, ...]
     approval_categories: tuple[str, ...]
     approval_formats: tuple[str, ...]
+    notes: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -15,7 +15,7 @@ Open <http://localhost:8000>. The app starts with empty model keys; fill `OPENAI
 
 Postgres is exposed on `localhost:5433` to avoid colliding with a local Postgres on 5432; `.env.example` uses that port.
 
-The demo login is `demo` / `change-me` once authentication lands. Until then, the app exposes health and system metadata only.
+The demo login is `demo` / `change-me`. Sign in through the app; API sessions are cookie-based.
 
 ## Local development
 
@@ -25,6 +25,7 @@ The demo login is `demo` / `change-me` once authentication lands. Until then, th
 docker compose up -d db
 cd backend
 uv sync
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
@@ -37,6 +38,15 @@ npm run dev
 ```
 
 Vite runs on <http://localhost:5173> and proxies `/api`, `/healthz`, and `/readyz` to the backend.
+
+## API
+
+Base path: `/api/v1`.
+
+- `POST /auth/login` sets the session cookie and returns the CSRF token.
+- Mutations require `X-CSRF-Token` from login or `GET /auth/me`.
+- Implemented: auth and role switching, creators, rate cards/rules/voice, conversations and messages, deal-sheet reads, approvals and decisions, agreements, and the SSE heartbeat.
+- Agent runs are created as queued runs; the provider gateway and event worker are the next slice.
 
 ## Health and metadata
 
@@ -109,8 +119,7 @@ npm run build
 | Domain schema and migrations | Done |
 | Idempotent seed (creators, rate cards, conversations) | Done |
 | Agent rules and deterministic LangGraph core | Done |
-| Demo authentication and sessions | Next |
-| Provider gateway and streaming | Next |
-| DB-backed agent tools, persistence, and approval resume | Next |
-| Brand and creator workspaces | Next |
+| HTTP API contracts (auth, creators, conversations, approvals) | Done |
+| Provider gateway and agent event worker | Next |
+| UI, idempotency-key replay, and agent event worker | Next |
 | Deployment URL | Pending |

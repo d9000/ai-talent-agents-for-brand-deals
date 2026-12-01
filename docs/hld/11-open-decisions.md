@@ -111,12 +111,13 @@ Ask about any of these when they become blocking.
 
 ## 11.8 Next
 
-The system-context scaffold, domain data model, and deterministic agent core are in place: FastAPI, PostgreSQL schema and migrations, idempotent seed data, pricing/escalation/close rules, and a LangGraph negotiation skeleton. The next build order is:
+The system-context scaffold, domain data model, deterministic agent core, and HTTP API contracts are in place: FastAPI, PostgreSQL schema and migrations, idempotent seed data, pricing/escalation/close rules, a LangGraph negotiation skeleton, demo auth with sessions/CSRF, and the creator/conversation/approval read-write API.
 
-1. Demo authentication, server-side sessions, and CSRF.
-2. Provider gateway, streaming, and DB-backed agent tools.
-3. Inbound persistence, approval resume, and the close workflow.
-4. Design system and the brand/creator workspaces.
-5. Deployment and persona evaluations.
+The next build order is:
+
+1. Provider gateway and an agent event worker that persists drafts, approvals, and deal-sheet versions.
+2. `Idempotency-Key` replay and the remaining SSE event types.
+3. Design system and the brand/creator workspaces.
+4. Deployment and persona evaluations.
 
 Any new product decision is recorded in `DECISIONS.md` and reflected here.
