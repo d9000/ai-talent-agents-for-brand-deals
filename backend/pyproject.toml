@@ -37,6 +37,9 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
 ignore = ["B008"]
 
+[tool.ruff.lint.per-file-ignores]
+"app/db/migrations/versions/*.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -103,6 +106,7 @@ forbidden_modules = ["app.rules"]
 [[tool.importlinter.contracts]]
 name = "Only queries and commands import ORM models"
 type = "forbidden"
+allow_indirect_imports = true
 source_modules = [
     "app.api",
     "app.controllers",

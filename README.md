@@ -106,7 +106,8 @@ npm run build
 | Single-origin Docker build | Done |
 | PostgreSQL readiness | Done |
 | Architecture contracts (gateway, SSE, agent) | Done |
-| Domain schema and migrations | Next |
+| Domain schema and migrations | Done |
+| Idempotent seed (creators, rate cards, conversations) | Done |
 | Demo authentication and sessions | Next |
 | Provider gateway and streaming | Next |
 | LangGraph negotiation and close gate | Next |

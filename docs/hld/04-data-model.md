@@ -148,6 +148,7 @@ Brands are created on first outreach. No brand accounts.
 | `currency` | char(3) | USD |
 | `needs_attention` | boolean | creator queue |
 | `filtered_reason` | text nullable | spam, blocked |
+| `seed_key` | text unique nullable | idempotent seed key |
 | `created_at`, `updated_at`, `last_message_at` | timestamptz | |
 
 Indexes: (`creator_id`, `status`, `priority_score` desc), (`creator_id`, `last_message_at` desc).
@@ -390,7 +391,7 @@ Natural keys: creator slug, rate card version, brand name, seed conversation key
 - Index `approvals(conversation_id, status)` and `approvals(terms_hash)`.
 - Check money `>= 0`; check days `>= 0`; check status values.
 - Cascade deletes only for messages and line items owned by a parent. Financial records restrict deletes.
-- Audit events are never updated or deleted.
+- Audit events are never updated or deleted; a database trigger enforces this.
 
 ## 4.9 Retention
 
@@ -402,4 +403,4 @@ Natural keys: creator slug, rate card version, brand name, seed conversation key
 ## 4.10 Open items
 
 - Confirm sheet-level usage/exclusivity (assumed) versus per-line attachment.
-- Exact seed conversation scenarios and brand names.
+- Seed conversation scenarios and brand names: resolved in `seed_commands.py` (five per creator across new, negotiating, awaiting_creator, closed, and filtered).

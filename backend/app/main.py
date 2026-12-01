@@ -16,6 +16,7 @@ from app.lib.problem import problem_response
 from app.lib.sentry import init_sentry
 from app.middleware.request_id import RequestIDMiddleware
 from app.types.errors import AppError
+from app.workflows.seed_workflows import seed_initial_data
 
 logger = structlog.get_logger(__name__)
 
@@ -27,6 +28,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         configure_logging(app_settings)
         init_sentry(app_settings)
+        if app_settings.seed_on_startup:
+            try:
+                seeded = await seed_initial_data()
+                logger.info("seed_completed", seeded=seeded)
+            except Exception:
+                logger.exception("seed_failed")
         logger.info("app_started", environment=app_settings.app_env)
         yield
         await dispose_engine()

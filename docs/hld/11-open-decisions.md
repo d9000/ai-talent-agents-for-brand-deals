@@ -111,13 +111,12 @@ Ask about any of these when they become blocking.
 
 ## 11.8 Next
 
-The system-context scaffold is in place: FastAPI, PostgreSQL readiness, the React shell, health checks, Docker Compose, and CI. The next build order is:
+The system-context scaffold and the domain data model are in place: FastAPI, PostgreSQL schema and migrations, idempotent seed data, health checks, Docker Compose, and CI. The next build order is:
 
-1. Data model and migrations for creators, conversations, deals, and approvals.
-2. Demo authentication, server-side sessions, and CSRF.
-3. Model gateway, tool contracts, and streaming.
-4. LangGraph negotiation, the deterministic close gate, and approval resume.
-5. Design system and the brand/creator workspaces.
-6. Deployment and persona evaluations.
+1. Demo authentication, server-side sessions, and CSRF.
+2. Model gateway, tool contracts, and streaming.
+3. LangGraph negotiation, the deterministic close gate, and approval resume.
+4. Design system and the brand/creator workspaces.
+5. Deployment and persona evaluations.
 
 Any new product decision is recorded in `DECISIONS.md` and reflected here.
