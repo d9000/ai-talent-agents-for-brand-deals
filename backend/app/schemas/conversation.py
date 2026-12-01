@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -105,6 +106,7 @@ class DealLineRead(BaseModel):
 class DealSheetVersionRead(BaseModel):
     version: int
     status: str
+    terms: dict[str, Any]
     subtotal: Money
     discount: Money
     usage_fee: Money

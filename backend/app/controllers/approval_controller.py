@@ -46,10 +46,8 @@ async def list_approvals(
         offset=offset,
     )
     next_cursor = encode_cursor(offset + limit) if len(approvals) == limit else None
-    return ApprovalListResponse(
-        items=[_approval_read(approval) for approval in approvals],
-        next_cursor=next_cursor,
-    )
+    items = [await _approval_read(session, approval) for approval in approvals]
+    return ApprovalListResponse(items=items, next_cursor=next_cursor)
 
 
 async def get_approval(
@@ -59,7 +57,7 @@ async def get_approval(
 ) -> ApprovalRead:
     approval = await _approval(session, approval_id)
     await _require_scope_for_approval(session, principal, approval)
-    return _approval_read(approval)
+    return await _approval_read(session, approval)
 
 
 async def decide(
@@ -78,7 +76,7 @@ async def decide(
     )
     updated = await _approval(session, result.approval_id)
     return ApprovalDecisionResponse(
-        approval=_approval_read(updated),
+        approval=await _approval_read(session, updated),
         conversation_status=result.conversation_status,
     )
 
@@ -100,10 +98,8 @@ async def list_agreements(
         offset=offset,
     )
     next_cursor = encode_cursor(offset + limit) if len(agreements) == limit else None
-    return AgreementListResponse(
-        items=[_agreement_read(agreement) for agreement in agreements],
-        next_cursor=next_cursor,
-    )
+    items = [await _agreement_read(session, agreement) for agreement in agreements]
+    return AgreementListResponse(items=items, next_cursor=next_cursor)
 
 
 async def get_agreement(
@@ -121,7 +117,7 @@ async def get_agreement(
     if conversation is None:
         raise _not_found()
     require_creator_scope(principal, conversation.creator_id)
-    return _agreement_read(agreement)
+    return await _agreement_read(session, agreement)
 
 
 async def _approval(session: AsyncSession, approval_id: UUID) -> Any:
@@ -145,10 +141,11 @@ async def _require_scope_for_approval(
     require_creator_scope(principal, conversation.creator_id)
 
 
-def _approval_read(approval: Any) -> ApprovalRead:
+async def _approval_read(session: AsyncSession, approval: Any) -> ApprovalRead:
     return ApprovalRead(
         id=approval.id,
         conversation_id=approval.conversation_id,
+        brand_name=await _brand_name(session, approval.conversation_id),
         reason_code=approval.reason_code,
         proposed_terms=approval.proposed_terms,
         terms_hash=approval.terms_hash,
@@ -159,10 +156,11 @@ def _approval_read(approval: Any) -> ApprovalRead:
     )
 
 
-def _agreement_read(agreement: Any) -> AgreementRead:
+async def _agreement_read(session: AsyncSession, agreement: Any) -> AgreementRead:
     return AgreementRead(
         id=agreement.id,
         conversation_id=agreement.conversation_id,
+        brand_name=await _brand_name(session, agreement.conversation_id),
         version=agreement.version,
         terms=agreement.terms,
         terms_hash=agreement.terms_hash,
@@ -173,6 +171,14 @@ def _agreement_read(agreement: Any) -> AgreementRead:
         status=agreement.status,
         created_at=agreement.created_at,
     )
+
+
+async def _brand_name(session: AsyncSession, conversation_id: Any) -> str:
+    conversation = await conversation_queries.get_conversation(session, conversation_id)
+    if conversation is None:
+        return "Unknown brand"
+    brand = await conversation_queries.get_brand(session, conversation.brand_id)
+    return brand.name if brand is not None else "Unknown brand"
 
 
 def _not_found() -> AppError:

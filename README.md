@@ -120,6 +120,7 @@ npm run build
 | Idempotent seed (creators, rate cards, conversations) | Done |
 | Agent rules and deterministic LangGraph core | Done |
 | HTTP API contracts (auth, creators, conversations, approvals) | Done |
+| Brand and creator UI | Done |
 | Provider gateway and agent event worker | Next |
-| UI, idempotency-key replay, and agent event worker | Next |
+| Idempotency-key replay and deployment | Next |
 | Deployment URL | Pending |

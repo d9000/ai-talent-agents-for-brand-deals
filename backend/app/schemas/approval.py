@@ -10,6 +10,7 @@ from app.types.money import Money
 class ApprovalRead(BaseModel):
     id: UUID
     conversation_id: UUID
+    brand_name: str
     reason_code: str
     proposed_terms: dict[str, Any]
     terms_hash: str
@@ -39,6 +40,7 @@ class ApprovalDecisionResponse(BaseModel):
 class AgreementRead(BaseModel):
     id: UUID
     conversation_id: UUID
+    brand_name: str
     version: int
     terms: dict[str, Any]
     terms_hash: str

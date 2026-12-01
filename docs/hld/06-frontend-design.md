@@ -1,8 +1,10 @@
 # 06 — Frontend Design
 
-**Status:** Draft v0.1
+**Status:** Draft v0.2 · 2026-12-01
 
 ---
+
+**Implementation status:** login, the app shell, brand desk, inbox, conversation and deal-sheet views, approvals, creator settings, and closed deals are implemented. SSE currently carries the conversation status and heartbeat; agent deltas arrive with the provider worker.
 
 ## 6.1 UX principles
 
@@ -191,6 +193,7 @@ Requirements for the system:
 - Type pair with a readable body face and a distinctive display face; no Inter/Roboto defaults.
 - Tokens for color, type, spacing, radius, shadow, and motion.
 - Components: buttons, inputs, tabs, badges, cards, dialogs, skeleton, empty/error states.
+- Tokens live in `frontend/src/index.css`; shared primitives live in `frontend/src/components/ui.tsx`.
 - No gradient-heavy hero, no emoji-as-icon, no left-border accent cards.
 
 ## 6.12 Security in the frontend
@@ -207,4 +210,4 @@ Requirements for the system:
 - Whether the brand view needs a conversation list or only the current thread.
 - Exact grouping of statuses into inbox tabs.
 - Whether approvals can expire in the UI.
-- Final design-system direction and tokens.
+- Design-system direction and tokens: resolved. Warm paper, ink, rust accent, sage creator accent; Fraunces + Manrope; tokens in `frontend/src/index.css`.

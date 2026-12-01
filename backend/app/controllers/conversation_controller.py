@@ -262,6 +262,7 @@ def _version_read(version: Any, status: str) -> DealSheetVersionRead:
     return DealSheetVersionRead(
         version=version.version,
         status=status,
+        terms=version.terms,
         subtotal=version.subtotal,
         discount=version.discount,
         usage_fee=version.usage_fee,
