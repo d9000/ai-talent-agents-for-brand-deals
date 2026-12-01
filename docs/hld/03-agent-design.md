@@ -19,6 +19,8 @@ The agent is the creator's manager. For every brand message it must:
 
 The agent is a LangGraph state machine, not a free ReAct loop. Classification, pricing, rules, and closing are explicit steps. The model is used for understanding, drafting, and tool selection, not for arithmetic or authorization.
 
+**Implementation status:** pricing, escalation, and close rules plus the deterministic LangGraph skeleton are implemented in `app/rules/` and `app/agent/`. DB-backed tools, persistence, and approval resume are the next slice.
+
 ## 3.2 State schema
 
 ```python

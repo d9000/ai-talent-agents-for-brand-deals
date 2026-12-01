@@ -1,17 +1,50 @@
-from typing import Any, TypedDict
+from typing import TypedDict
+from uuid import UUID
 
 from app.agent.llm_gateway import ModelMessage
+from app.entities.agent import (
+    ApprovalDecision,
+    ApprovalSnapshot,
+    CloseDecision,
+    PolicyResult,
+    Qualification,
+    ToolResult,
+)
+from app.entities.conversation import ConversationContext
+from app.entities.creator import CreatorContext
+from app.entities.deal import DealSheetSnapshot, DealTerms, Quote
+from app.entities.enums import Intent
 
 
 class AgentState(TypedDict, total=False):
-    conversation_id: str
-    creator_id: str
-    messages: list[ModelMessage]
+    conversation_id: UUID
+    creator_id: UUID
+    brand_id: UUID
+    inbound_message_id: UUID
+    inbound_body: str
+
+    intent: Intent
+    qualification: Qualification
+    missing_info: list[str]
+    deal_terms: DealTerms | None
+
+    deal_sheet: DealSheetSnapshot | None
+    quote: Quote | None
+    policy: PolicyResult | None
+    approval: ApprovalSnapshot | None
+    approval_decision: ApprovalDecision | None
+    close_decision: CloseDecision | None
+
+    creator_context: CreatorContext | None
+    conversation_context: ConversationContext | None
+
     draft: str | None
-    tool_results: list[dict[str, Any]]
-    provider: str | None
-    model: str | None
-    effort: str | None
+    messages: list[ModelMessage]
+    tool_results: list[ToolResult]
+
+    provider: str
+    model: str
+    effort: str
     fallback_used: bool
     fallback_reason: str | None
     error: str | None

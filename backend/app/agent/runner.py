@@ -1,5 +1,6 @@
 from typing import Protocol
 
+from app.agent.graph import run_agent
 from app.agent.llm_gateway import ModelGateway, ModelRequest
 from app.agent.state import AgentState
 
@@ -30,6 +31,17 @@ class StubAgentRunner:
         updated["fallback_reason"] = result.fallback_reason
         updated["attempt"] = state.get("attempt", 0) + 1
         return updated
+
+    async def resume(self, state: AgentState) -> AgentState:
+        return await self.run(state)
+
+
+class GraphAgentRunner:
+    def __init__(self, gateway: ModelGateway) -> None:
+        self._gateway = gateway
+
+    async def run(self, state: AgentState) -> AgentState:
+        return await run_agent(self._gateway, state)
 
     async def resume(self, state: AgentState) -> AgentState:
         return await self.run(state)

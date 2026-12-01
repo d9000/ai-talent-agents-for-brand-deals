@@ -108,8 +108,9 @@ npm run build
 | Architecture contracts (gateway, SSE, agent) | Done |
 | Domain schema and migrations | Done |
 | Idempotent seed (creators, rate cards, conversations) | Done |
+| Agent rules and deterministic LangGraph core | Done |
 | Demo authentication and sessions | Next |
 | Provider gateway and streaming | Next |
-| LangGraph negotiation and close gate | Next |
+| DB-backed agent tools, persistence, and approval resume | Next |
 | Brand and creator workspaces | Next |
 | Deployment URL | Pending |

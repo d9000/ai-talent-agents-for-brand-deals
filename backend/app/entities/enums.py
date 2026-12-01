@@ -102,3 +102,14 @@ class EffortLevel(StrEnum):
 
 def values_of(enum_type: type[StrEnum]) -> tuple[str, ...]:
     return tuple(member.value for member in enum_type)
+
+
+class Intent(StrEnum):
+    OFFER = "offer"
+    COUNTER_OFFER = "counter_offer"
+    ACCEPT = "accept"
+    DECLINE = "decline"
+    QUESTION = "question"
+    SPAM = "spam"
+    BLOCKED_CATEGORY = "blocked_category"
+    OTHER = "other"

@@ -1,0 +1,233 @@
+from collections.abc import Awaitable, Callable
+from decimal import Decimal
+
+from app.agent.llm_gateway import ModelGateway, ModelRequest
+from app.agent.prompts.draft import build_draft_messages
+from app.agent.state import AgentState
+from app.entities.agent import ApprovalSnapshot, Qualification
+from app.entities.enums import ApprovalReasonCode, ApprovalStatus, Intent
+from app.rules.close_rules import evaluate_close
+from app.rules.escalation_rules import evaluate_policy
+from app.rules.pricing_rules import quote_deal
+from app.rules.terms_rules import terms_hash
+
+Node = Callable[[AgentState], AgentState]
+AsyncNode = Callable[[AgentState], Awaitable[AgentState]]
+
+
+def classify(state: AgentState) -> AgentState:
+    body = state.get("inbound_body", "").strip().lower()
+    conversation = state.get("conversation_context")
+
+    if not body:
+        intent = Intent.OTHER
+    elif any(
+        token in body
+        for token in ("click here", "unsubscribe", "crypto bonus", "casino bonus", "seo services")
+    ):
+        intent = Intent.SPAM
+    elif any(token in body for token in ("not interested", "walk away", "pass on this")):
+        intent = Intent.DECLINE
+    elif any(token in body for token in ("accept", "agreed", "deal at", "we have a deal")):
+        intent = Intent.ACCEPT
+    elif "$" in body or "budget" in body or "offer" in body or "rate" in body:
+        intent = (
+            Intent.COUNTER_OFFER
+            if conversation is not None and conversation.has_previous_offer
+            else Intent.OFFER
+        )
+    elif "?" in body:
+        intent = Intent.QUESTION
+    else:
+        intent = Intent.OTHER
+
+    updated = state.copy()
+    updated["intent"] = intent
+    return updated
+
+
+def qualify(state: AgentState) -> AgentState:
+    creator = state.get("creator_context")
+    terms = state.get("deal_terms")
+    intent = state.get("intent", Intent.OTHER)
+    body = state.get("inbound_body", "").strip()
+
+    blocked_category: str | None = None
+    if creator is not None and terms is not None:
+        policy = evaluate_policy(terms, creator.rate_card, creator.rules)
+        blocked_category = policy.blocked_reason
+
+    is_spam = intent is Intent.SPAM or not body
+    missing: list[str] = []
+    if terms is None or not terms.deliverables:
+        missing.append("deliverables")
+
+    fit = blocked_category is None and not is_spam and not missing
+    attention = Decimal("90.00") if fit else Decimal("10.00")
+    qualification = Qualification(
+        fit=fit,
+        blocked_category=blocked_category,
+        is_spam=is_spam,
+        missing_info=tuple(missing),
+        attention_score=attention,
+    )
+
+    updated = state.copy()
+    updated["qualification"] = qualification
+    updated["missing_info"] = missing
+    return updated
+
+
+def route_after_qualify(state: AgentState) -> str:
+    qualification = state.get("qualification")
+    if qualification is None:
+        return "ask_info"
+    if qualification.blocked_category is not None:
+        return "decline"
+    if qualification.is_spam:
+        return "filter"
+    if qualification.missing_info:
+        return "ask_info"
+    return "plan"
+
+
+def plan(state: AgentState) -> AgentState:
+    return state
+
+
+def ask_info(state: AgentState) -> AgentState:
+    updated = state.copy()
+    updated["draft"] = (
+        "Thanks for reaching out. Could you share the deliverables, usage window, "
+        "and budget so I can give you an accurate quote?"
+    )
+    return updated
+
+
+def decline(state: AgentState) -> AgentState:
+    updated = state.copy()
+    updated["draft"] = (
+        "Thanks for reaching out. This category isn't a fit for the creator's current "
+        "partnerships, so we'll pass on this one."
+    )
+    return updated
+
+
+def filter_message(state: AgentState) -> AgentState:
+    updated = state.copy()
+    updated["draft"] = None
+    return updated
+
+
+def gather(state: AgentState) -> AgentState:
+    creator = state.get("creator_context")
+    terms = state.get("deal_terms")
+    if creator is None or terms is None:
+        return state
+
+    quote = quote_deal(terms, creator.rate_card, creator.rules)
+    policy = evaluate_policy(terms, creator.rate_card, creator.rules)
+
+    updated = state.copy()
+    updated["quote"] = quote
+    updated["policy"] = policy
+    return updated
+
+
+def make_draft_node(gateway: ModelGateway) -> AsyncNode:
+    async def draft(state: AgentState) -> AgentState:
+        result = await gateway.complete(
+            ModelRequest(
+                messages=build_draft_messages(state),
+                effort=state.get("effort") or "high",
+            )
+        )
+        updated = state.copy()
+        updated["draft"] = result.text
+        updated["provider"] = result.provider
+        updated["model"] = result.model
+        updated["effort"] = result.effort
+        updated["fallback_used"] = result.fallback_used
+        updated["fallback_reason"] = result.fallback_reason
+        updated["attempt"] = state.get("attempt", 0) + 1
+        return updated
+
+    return draft
+
+
+def guard(state: AgentState) -> AgentState:
+    creator = state.get("creator_context")
+    terms = state.get("deal_terms")
+    if creator is None or terms is None:
+        return state
+
+    quote = state.get("quote")
+    policy = state.get("policy")
+    if quote is None or policy is None:
+        return state
+
+    updated = state.copy()
+    if state.get("intent") is Intent.ACCEPT:
+        updated["close_decision"] = evaluate_close(
+            terms,
+            creator.rate_card,
+            creator.rules,
+            state.get("approval"),
+        )
+    return updated
+
+
+def route_after_guard(state: AgentState) -> str:
+    decision = state.get("close_decision")
+    if decision is not None:
+        if decision.allowed:
+            return "close"
+        if decision.requires_approval:
+            return "escalate"
+        return "persist"
+
+    policy = state.get("policy")
+    if policy is not None and policy.approval_reasons:
+        return "escalate"
+    return "persist"
+
+
+def escalate(state: AgentState) -> AgentState:
+    creator = state.get("creator_context")
+    terms = state.get("deal_terms")
+    policy = state.get("policy")
+    if creator is None or terms is None or policy is None or not policy.approval_reasons:
+        return state
+
+    primary_reason = policy.approval_reasons[0]
+    if primary_reason is ApprovalReasonCode.BELOW_FLOOR:
+        recommendation = "The brand asked below the floor; only the creator can authorize it."
+    elif primary_reason is ApprovalReasonCode.USAGE_CAP:
+        recommendation = "Usage exceeds the creator's cap; request approval or reduce days."
+    elif primary_reason is ApprovalReasonCode.EXCLUSIVITY_CAP:
+        recommendation = "Exclusivity exceeds the cap; request approval or reduce days."
+    elif primary_reason is ApprovalReasonCode.PAYMENT_TERMS:
+        recommendation = "Payment terms exceed the creator's maximum."
+    else:
+        recommendation = "This item needs the creator's approval before commitment."
+
+    approval = ApprovalSnapshot(
+        reason_code=primary_reason,
+        terms=terms,
+        terms_hash=terms_hash(terms),
+        status=ApprovalStatus.PENDING,
+        recommendation=recommendation,
+    )
+    updated = state.copy()
+    updated["approval"] = approval
+    if not updated.get("draft"):
+        updated["draft"] = "I need to check this with the creator before I can confirm."
+    return updated
+
+
+def close(state: AgentState) -> AgentState:
+    return state
+
+
+def persist(state: AgentState) -> AgentState:
+    return state
