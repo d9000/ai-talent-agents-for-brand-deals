@@ -105,9 +105,10 @@ npm run build
 | Runtime and health checks | Done |
 | Single-origin Docker build | Done |
 | PostgreSQL readiness | Done |
+| Architecture contracts (gateway, SSE, agent) | Done |
 | Domain schema and migrations | Next |
 | Demo authentication and sessions | Next |
-| Model gateway and streaming | Next |
+| Provider gateway and streaming | Next |
 | LangGraph negotiation and close gate | Next |
 | Brand and creator workspaces | Next |
 | Deployment URL | Pending |

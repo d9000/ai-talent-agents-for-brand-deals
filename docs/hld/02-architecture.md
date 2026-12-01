@@ -83,6 +83,8 @@ flowchart TB
 
 The backend layering contract is defined in `CODING_STANDARDS.md` section 1 and enforced with `import-linter`.
 
+The model gateway, SSE event, and agent runner contracts live in `app/agent/llm_gateway.py`, `app/lib/sse.py`, and `app/agent/runner.py`. The stub implementations are test doubles, not production providers.
+
 ## 2.4 Runtime topology
 
 ### Local

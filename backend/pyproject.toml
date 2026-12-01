@@ -99,3 +99,17 @@ name = "Policies do not import rules"
 type = "forbidden"
 source_modules = ["app.policies"]
 forbidden_modules = ["app.rules"]
+
+[[tool.importlinter.contracts]]
+name = "Only queries and commands import ORM models"
+type = "forbidden"
+source_modules = [
+    "app.api",
+    "app.controllers",
+    "app.agent",
+    "app.workflows",
+    "app.rules",
+    "app.policies",
+    "app.entities",
+]
+forbidden_modules = ["app.db.models"]
