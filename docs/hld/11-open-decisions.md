@@ -111,11 +111,13 @@ Ask about any of these when they become blocking.
 
 ## 11.8 Next
 
-The remaining pre-implementation work is:
+The system-context scaffold is in place: FastAPI, PostgreSQL readiness, the React shell, health checks, Docker Compose, and CI. The next build order is:
 
-1. Create the design system before UI implementation.
-2. Produce the PRD and story breakdown with BMAD (Mary, John, Sally, Winston, Sofia).
-3. Scaffold the monorepo, contracts, and CI.
-4. Implement the must-haves first: close gate, resume, deployed path.
+1. Data model and migrations for creators, conversations, deals, and approvals.
+2. Demo authentication, server-side sessions, and CSRF.
+3. Model gateway, tool contracts, and streaming.
+4. LangGraph negotiation, the deterministic close gate, and approval resume.
+5. Design system and the brand/creator workspaces.
+6. Deployment and persona evaluations.
 
 Any new product decision is recorded in `DECISIONS.md` and reflected here.
