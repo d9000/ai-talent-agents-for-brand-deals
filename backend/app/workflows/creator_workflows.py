@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.commands import creator_commands
 from app.entities.deal import CreatorRules, RateCardItem
 from app.entities.enums import DeliverableKind, RateUnit
+from app.lib.audit import audit
 from app.queries import creator_queries
 from app.types.errors import AppError
 
@@ -45,6 +46,7 @@ async def update_voice(
         examples=examples,
     )
     await session.commit()
+    audit("creator.voice_updated", actor="creator", creator_id=str(creator_id))
 
 
 async def update_rate_card(
@@ -65,6 +67,7 @@ async def update_rate_card(
         rules=rules,
     )
     await session.commit()
+    audit("creator.rate_card_updated", actor="creator", creator_id=str(creator_id))
 
 
 async def update_rules(
@@ -100,6 +103,7 @@ async def update_rules(
         rules=rules,
     )
     await session.commit()
+    audit("creator.rules_updated", actor="creator", creator_id=str(creator_id))
 
 
 def _validate_rate_card(items: tuple[RateCardItem, ...], rules: CreatorRules) -> None:

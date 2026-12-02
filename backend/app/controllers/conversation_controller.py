@@ -9,8 +9,18 @@ from app.config import Settings
 from app.entities.auth import Principal
 from app.lib.idempotency import request_hash
 from app.lib.pagination import decode_cursor, encode_cursor
+from app.lib.rate_limit import (
+    AGENT_RUNS,
+    AGENT_WINDOW_SECONDS,
+    CONVERSATION_CREATES,
+    CONVERSATION_WINDOW_SECONDS,
+    MESSAGE_SENDS,
+    MESSAGE_WINDOW_SECONDS,
+    rate_limiter,
+)
 from app.policies.access_policies import (
     can_see_floor,
+    can_view_conversation,
     require_brand,
     require_creator_or_brand_for_creator,
 )
@@ -46,6 +56,18 @@ async def start(
     idempotency_key: str | None = None,
 ) -> ConversationCreated:
     require_brand(principal)
+    rate_limiter.hit(
+        f"conversation-create:{principal.session_id}",
+        limit=CONVERSATION_CREATES,
+        window_seconds=CONVERSATION_WINDOW_SECONDS,
+        detail="Conversation creation limit reached. Try again later.",
+    )
+    rate_limiter.hit(
+        f"agent-run:{principal.session_id}",
+        limit=AGENT_RUNS,
+        window_seconds=AGENT_WINDOW_SECONDS,
+        detail="Agent run limit reached. Try again shortly.",
+    )
     payload_hash = request_hash(payload.model_dump(mode="json"))
     if idempotency_key:
         stored = await idempotency_workflows.replay(
@@ -139,9 +161,10 @@ async def list_inbox(
 
 async def get_conversation(
     conversation_id: UUID,
+    principal: Principal,
     session: AsyncSession,
 ) -> ConversationDetail:
-    conversation = await _conversation(session, conversation_id)
+    conversation = await _conversation(session, conversation_id, principal)
     brand = await conversation_queries.get_brand(session, conversation.brand_id)
     deal_sheet = await conversation_queries.get_deal_sheet(session, conversation.id)
     summary: DealSheetSummary | None = None
@@ -179,9 +202,10 @@ async def list_messages(
     conversation_id: UUID,
     limit: int,
     cursor: str | None,
+    principal: Principal,
     session: AsyncSession,
 ) -> MessageListResponse:
-    await _conversation(session, conversation_id)
+    await _conversation(session, conversation_id, principal)
     limit = max(1, min(limit, 100))
     offset = decode_cursor(cursor)
     messages = await conversation_queries.list_messages(
@@ -207,6 +231,18 @@ async def send_message(
     idempotency_key: str | None = None,
 ) -> MessageQueued:
     require_brand(principal)
+    rate_limiter.hit(
+        f"message:{principal.session_id}",
+        limit=MESSAGE_SENDS,
+        window_seconds=MESSAGE_WINDOW_SECONDS,
+        detail="Message limit reached. Try again shortly.",
+    )
+    rate_limiter.hit(
+        f"agent-run:{principal.session_id}",
+        limit=AGENT_RUNS,
+        window_seconds=AGENT_WINDOW_SECONDS,
+        detail="Agent run limit reached. Try again shortly.",
+    )
     payload_hash = request_hash(payload.model_dump(mode="json"))
     scope = f"conversations.messages:{conversation_id}"
     if idempotency_key:
@@ -254,7 +290,7 @@ async def get_deal_sheet(
     principal: Principal,
     session: AsyncSession,
 ) -> DealSheetRead:
-    await _conversation(session, conversation_id)
+    await _conversation(session, conversation_id, principal)
     deal_sheet = await conversation_queries.get_deal_sheet(session, conversation_id)
     if deal_sheet is None:
         raise AppError(
@@ -299,9 +335,13 @@ async def get_deal_sheet(
     )
 
 
-async def _conversation(session: AsyncSession, conversation_id: UUID) -> Any:
+async def _conversation(
+    session: AsyncSession,
+    conversation_id: UUID,
+    principal: Principal,
+) -> Any:
     conversation = await conversation_queries.get_conversation(session, conversation_id)
-    if conversation is None:
+    if conversation is None or not can_view_conversation(principal, conversation.creator_id):
         raise AppError(
             status_code=404,
             code="NOT_FOUND",

@@ -123,4 +123,5 @@ npm run build
 | Brand and creator UI | Done |
 | Provider gateway, agent worker, SSE completion events | Done (live keys required) |
 | Idempotency-key replay | Done |
+| Security controls (sessions, CSRF, headers, limits, audit logs) | Done |
 | Deployment URL | Pending |

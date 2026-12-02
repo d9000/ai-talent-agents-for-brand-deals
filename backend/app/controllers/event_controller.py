@@ -8,17 +8,20 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
+from app.entities.auth import Principal
 from app.lib.event_bus import event_bus
+from app.policies.access_policies import can_view_conversation
 from app.queries import conversation_queries
 from app.types.errors import AppError
 
 
 async def stream(
     conversation_id: UUID,
+    principal: Principal,
     session: AsyncSession,
 ) -> EventSourceResponse:
     conversation = await conversation_queries.get_conversation(session, conversation_id)
-    if conversation is None:
+    if conversation is None or not can_view_conversation(principal, conversation.creator_id):
         raise AppError(
             status_code=404,
             code="NOT_FOUND",

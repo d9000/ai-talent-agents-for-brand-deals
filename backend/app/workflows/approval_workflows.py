@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.commands import approval_commands
 from app.entities.enums import ApprovalDecisionType, ApprovalStatus
+from app.lib.audit import audit
 from app.queries import conversation_queries
 from app.types.errors import AppError
 
@@ -64,6 +65,14 @@ async def decide(
         free_text=free_text,
     )
     await session.commit()
+    audit(
+        "approval.decided",
+        actor="creator",
+        entity_type="approval",
+        entity_id=str(approval.id),
+        conversation_id=str(approval.conversation_id),
+        decision=decision.value,
+    )
     return ApprovalDecisionResult(
         approval_id=approval.id,
         conversation_status=conversation.status,

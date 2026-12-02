@@ -2,6 +2,8 @@
 
 **Status:** Draft v0.1
 
+**Implementation status:** server-side sessions, hashed tokens, `HttpOnly`/`Secure`/`SameSite=Lax` cookies, idle activity refresh, CSRF with Origin and `Sec-Fetch-Site`, login/message/agent/conversation rate limits with `Retry-After`, security headers, creator-scoped conversation reads, and structured audit logs are implemented. The rate limiter remains in-process and audit events remain structured logs rather than a durable queryable table.
+
 ---
 
 ## 7.1 Assets

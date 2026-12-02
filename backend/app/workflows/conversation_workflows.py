@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.commands import conversation_commands
 from app.config import Settings
 from app.entities.enums import MessageAuthor
+from app.lib.audit import audit
 from app.queries import conversation_queries, creator_queries
 from app.types.errors import AppError
 
@@ -82,6 +83,13 @@ async def start_conversation(
         effort=settings.llm_primary_effort,
     )
     await session.commit()
+    audit(
+        "conversation.created",
+        actor="brand",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        creator_id=str(creator.id),
+    )
 
     return StartConversationResult(
         conversation_id=conversation.id,
@@ -147,6 +155,13 @@ async def send_message(
         )
         conversation.last_message_at = datetime.now(tz=UTC)
         await session.commit()
+        audit(
+            "message.inbound",
+            actor="brand",
+            entity_type="message",
+            entity_id=str(message.id),
+            conversation_id=str(conversation_id),
+        )
     except IntegrityError as exc:
         await session.rollback()
         raise AppError(

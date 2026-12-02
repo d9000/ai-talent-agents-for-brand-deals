@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import Request
@@ -11,6 +12,7 @@ def problem_response(
     code: str,
     title: str,
     detail: str,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
     body: dict[str, Any] = {
@@ -24,5 +26,6 @@ def problem_response(
     return JSONResponse(
         status_code=status_code,
         content=body,
+        headers=headers,
         media_type="application/problem+json",
     )

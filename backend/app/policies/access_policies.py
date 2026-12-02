@@ -23,6 +23,12 @@ def can_see_floor(principal: Principal) -> bool:
     return principal.acting_role == "creator"
 
 
+def can_view_conversation(principal: Principal, creator_id: UUID) -> bool:
+    if principal.acting_role == "brand":
+        return True
+    return principal.acting_creator_id == creator_id
+
+
 def _forbidden(detail: str) -> AppError:
     return AppError(
         status_code=403,

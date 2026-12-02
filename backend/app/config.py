@@ -57,6 +57,7 @@ class Settings(BaseSettings):
 
     session_idle_minutes: int = 480
     session_absolute_hours: int = 24
+    session_touch_seconds: int = 60
     max_message_chars: int = 4000
 
     log_level: str = "INFO"

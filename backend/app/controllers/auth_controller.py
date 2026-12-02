@@ -13,12 +13,17 @@ async def login(
     response: Response,
     session: AsyncSession,
     settings: Settings,
+    *,
+    user_agent: str | None = None,
+    ip: str | None = None,
 ) -> AuthContextResponse:
     result = await auth_workflows.login(
         session,
         settings,
         payload.username,
         payload.password,
+        user_agent=user_agent,
+        ip=ip,
     )
     set_session_cookie(response, result.token, settings)
     return _context_response(result.context)

@@ -17,6 +17,7 @@ from app.lib.logging import configure_logging
 from app.lib.problem import problem_response
 from app.lib.sentry import init_sentry
 from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.types.errors import AppError
 from app.workflows.seed_workflows import seed_initial_data
 
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = app_settings
+    app.add_middleware(SecurityHeadersMiddleware, settings=app_settings)
     app.add_middleware(RequestIDMiddleware)
     app.include_router(health.router)
     app.include_router(v1_router, prefix="/api/v1")
@@ -59,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             code=exc.code,
             title=exc.title,
             detail=exc.detail,
+            headers=exc.headers,
         )
 
     @app.exception_handler(StarletteHTTPException)

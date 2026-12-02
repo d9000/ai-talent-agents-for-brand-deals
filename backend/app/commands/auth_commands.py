@@ -15,6 +15,8 @@ async def create_session(
     csrf_token: str,
     last_seen_at: datetime,
     expires_at: datetime,
+    user_agent: str | None = None,
+    ip: str | None = None,
 ) -> AuthSession:
     row = AuthSession(
         username=username,
@@ -24,6 +26,8 @@ async def create_session(
         csrf_token=csrf_token,
         last_seen_at=last_seen_at,
         expires_at=expires_at,
+        user_agent=user_agent,
+        ip=ip,
     )
     session.add(row)
     await session.flush()
@@ -36,6 +40,15 @@ async def revoke_session(
     revoked_at: datetime,
 ) -> None:
     row.revoked_at = revoked_at
+    await session.flush()
+
+
+async def touch_session(
+    session: AsyncSession,
+    row: AuthSession,
+    seen_at: datetime,
+) -> None:
+    row.last_seen_at = seen_at
     await session.flush()
 
 

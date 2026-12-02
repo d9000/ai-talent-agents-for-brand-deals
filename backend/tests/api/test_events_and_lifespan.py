@@ -9,6 +9,7 @@ from app.config import Settings
 from app.controllers import event_controller
 from app.db.models import Conversation
 from app.db.session import session_factory
+from app.entities.auth import Principal
 from app.lib.event_bus import event_bus
 from app.main import create_app
 from app.types.errors import AppError
@@ -16,6 +17,14 @@ from app.types.errors import AppError
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_DATABASE_URL"),
     reason="Set TEST_DATABASE_URL to run database-backed API tests.",
+)
+
+BRAND = Principal(
+    session_id=uuid4(),
+    username="demo",
+    acting_role="brand",
+    acting_creator_id=None,
+    csrf_token="csrf",
 )
 
 
@@ -28,7 +37,7 @@ async def test_event_stream_replays_initial_and_history_events() -> None:
             conversation.id,
             {"event": "message.completed", "data": {"body": "hello"}},
         )
-        response = await event_controller.stream(conversation.id, session)
+        response = await event_controller.stream(conversation.id, BRAND, session)
         iterator = response.body_iterator
         first = await asyncio.wait_for(anext(iterator), timeout=2)
         second = await asyncio.wait_for(anext(iterator), timeout=2)
@@ -43,7 +52,7 @@ async def test_event_stream_replays_initial_and_history_events() -> None:
 async def test_event_stream_rejects_unknown_conversation() -> None:
     async with session_factory() as session:
         with pytest.raises(AppError) as caught:
-            await event_controller.stream(uuid4(), session)
+            await event_controller.stream(uuid4(), BRAND, session)
 
     assert getattr(caught.value, "code", None) == "NOT_FOUND"
 

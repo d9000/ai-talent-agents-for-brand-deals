@@ -100,6 +100,7 @@ flowchart LR
 | `SENTRY_TRACES_SAMPLE_RATE` | no | Tracing sample rate |
 | `SESSION_IDLE_MINUTES` | yes | Idle timeout |
 | `SESSION_ABSOLUTE_HOURS` | yes | Absolute timeout |
+| `SESSION_TOUCH_SECONDS` | yes | How often an active session refreshes `last_seen_at` |
 | `MAX_MESSAGE_CHARS` | yes | Inbound cap, default 4000 |
 | `LOG_LEVEL` | yes | `INFO` in production |
 | `SEED_ON_STARTUP` | yes | `true` for the demo |

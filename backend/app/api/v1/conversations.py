@@ -65,7 +65,7 @@ async def get_conversation(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> ConversationDetail:
-    return await conversation_controller.get_conversation(conversation_id, session)
+    return await conversation_controller.get_conversation(conversation_id, principal, session)
 
 
 @router.get(
@@ -83,6 +83,7 @@ async def list_messages(
         conversation_id,
         limit,
         cursor,
+        principal,
         session,
     )
 
@@ -131,4 +132,4 @@ async def stream_events(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> EventSourceResponse:
-    return await event_controller.stream(conversation_id, session)
+    return await event_controller.stream(conversation_id, principal, session)

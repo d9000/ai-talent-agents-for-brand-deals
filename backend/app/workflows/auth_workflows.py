@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.commands import auth_commands
 from app.config import Settings
 from app.entities.auth import ActingRole, Principal
+from app.lib.audit import audit
 from app.lib.auth_tokens import hash_session_token, new_csrf_token, new_session_token
 from app.queries import auth_queries
 from app.types.errors import AppError
@@ -32,10 +33,14 @@ async def login(
     settings: Settings,
     username: str,
     password: str,
+    *,
+    user_agent: str | None = None,
+    ip: str | None = None,
 ) -> LoginResult:
     username_ok = compare_digest(username, settings.demo_username)
     password_ok = compare_digest(password, settings.demo_password)
     if not username_ok or not password_ok:
+        audit("auth.login_failed", actor=username, ip=ip)
         raise AppError(
             status_code=401,
             code="UNAUTHENTICATED",
@@ -53,8 +58,11 @@ async def login(
         csrf_token=csrf_token,
         last_seen_at=now,
         expires_at=now + timedelta(hours=settings.session_absolute_hours),
+        user_agent=user_agent,
+        ip=ip,
     )
     await session.commit()
+    audit("auth.login_succeeded", actor=settings.demo_username, ip=ip)
 
     return LoginResult(
         token=token,
@@ -76,6 +84,7 @@ async def logout(
         return
     await auth_commands.revoke_session(session, row, datetime.now(tz=UTC))
     await session.commit()
+    audit("auth.logout", actor=principal.username)
 
 
 async def acting_as(
@@ -122,6 +131,12 @@ async def acting_as(
 
     await auth_commands.update_acting(session, row, acting_role, acting_creator_id)
     await session.commit()
+    audit(
+        "auth.role_switched",
+        actor=principal.username,
+        acting_role=acting_role,
+        acting_creator_id=str(acting_creator_id) if acting_creator_id else None,
+    )
     return AuthContext(
         username=row.username,
         acting_role=acting_role,
