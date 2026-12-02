@@ -26,7 +26,7 @@ A submission fails if any of these fails:
 2. **Resume works.** A creator answer resumes the conversation across a new request and a process restart.
 3. **Deployed and runnable.** The live app works end to end and `docker compose up` starts the same flows.
 
-These tests run in CI and again manually before delivery.
+These tests run in CI and again manually before delivery. Backend line coverage is enforced in CI and must remain above 90%.
 
 ## 10.3 Unit tests
 

@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, BackgroundTasks, Header, Query
 from sse_starlette.sse import EventSourceResponse
 
 from app.api.deps import CsrfDep, PrincipalDep, SessionDep, SettingsDep
@@ -27,8 +27,17 @@ async def start_conversation(
     _csrf: CsrfDep,
     session: SessionDep,
     settings: SettingsDep,
+    background_tasks: BackgroundTasks,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ConversationCreated:
-    return await conversation_controller.start(payload, principal, session, settings)
+    return await conversation_controller.start(
+        payload,
+        principal,
+        session,
+        settings,
+        background_tasks,
+        idempotency_key,
+    )
 
 
 @router.get("/creators/{creator_id}/conversations", response_model=ConversationListResponse)
@@ -90,6 +99,8 @@ async def send_message(
     _csrf: CsrfDep,
     session: SessionDep,
     settings: SettingsDep,
+    background_tasks: BackgroundTasks,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> MessageQueued:
     return await conversation_controller.send_message(
         conversation_id,
@@ -97,6 +108,8 @@ async def send_message(
         principal,
         session,
         settings,
+        background_tasks,
+        idempotency_key,
     )
 
 

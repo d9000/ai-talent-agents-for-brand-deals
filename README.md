@@ -46,7 +46,7 @@ Base path: `/api/v1`.
 - `POST /auth/login` sets the session cookie and returns the CSRF token.
 - Mutations require `X-CSRF-Token` from login or `GET /auth/me`.
 - Implemented: auth and role switching, creators, rate cards/rules/voice, conversations and messages, deal-sheet reads, approvals and decisions, agreements, and the SSE heartbeat.
-- Agent runs are created as queued runs; the provider gateway and event worker are the next slice.
+- Agent runs execute in a background worker through the provider gateway; set both API keys for live replies. SSE delivers completion, deal-sheet, approval, and error events (token deltas are a later optimization). Without keys the agent publishes a model-unavailable error.
 
 ## Health and metadata
 
@@ -100,7 +100,7 @@ uv run ruff format --check .
 uv run ruff check .
 uv run mypy app
 uv run lint-imports
-uv run pytest
+uv run pytest --cov=app --cov-report=term-missing
 
 cd ../frontend
 npm run lint
@@ -121,6 +121,6 @@ npm run build
 | Agent rules and deterministic LangGraph core | Done |
 | HTTP API contracts (auth, creators, conversations, approvals) | Done |
 | Brand and creator UI | Done |
-| Provider gateway and agent event worker | Next |
-| Idempotency-key replay and deployment | Next |
+| Provider gateway, agent worker, SSE completion events | Done (live keys required) |
+| Idempotency-key replay | Done |
 | Deployment URL | Pending |

@@ -1,10 +1,13 @@
 from typing import Any
 from uuid import UUID
 
+from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.worker import run_agent_turn
 from app.config import Settings
 from app.entities.auth import Principal
+from app.lib.idempotency import request_hash
 from app.lib.pagination import decode_cursor, encode_cursor
 from app.policies.access_policies import (
     can_see_floor,
@@ -29,7 +32,7 @@ from app.schemas.conversation import (
     MessageRead,
 )
 from app.types.errors import AppError
-from app.workflows import conversation_workflows
+from app.workflows import conversation_workflows, idempotency_workflows
 
 FILTERS = {"inbox", "filtered", "all"}
 
@@ -39,8 +42,21 @@ async def start(
     principal: Principal,
     session: AsyncSession,
     settings: Settings,
+    background_tasks: BackgroundTasks,
+    idempotency_key: str | None = None,
 ) -> ConversationCreated:
     require_brand(principal)
+    payload_hash = request_hash(payload.model_dump(mode="json"))
+    if idempotency_key:
+        stored = await idempotency_workflows.replay(
+            session,
+            scope="conversations.create",
+            key=idempotency_key,
+            payload_hash=payload_hash,
+        )
+        if stored is not None:
+            return ConversationCreated.model_validate(stored)
+
     result = await conversation_workflows.start_conversation(
         session,
         settings,
@@ -49,13 +65,28 @@ async def start(
         body=payload.message,
         client_message_id=payload.client_message_id,
     )
-    return ConversationCreated(
+    response = ConversationCreated(
         conversation_id=result.conversation_id,
         status=result.status,
         creator_id=result.creator_id,
         brand=BrandRead(id=result.brand_id, name=result.brand_name),
         events_url=f"/api/v1/conversations/{result.conversation_id}/events",
     )
+    if idempotency_key:
+        await idempotency_workflows.remember(
+            session,
+            scope="conversations.create",
+            key=idempotency_key,
+            payload_hash=payload_hash,
+            status=201,
+            response_body=response.model_dump(mode="json"),
+        )
+    background_tasks.add_task(
+        run_agent_turn,
+        result.conversation_id,
+        result.agent_run_id,
+    )
+    return response
 
 
 async def list_inbox(
@@ -168,8 +199,22 @@ async def send_message(
     principal: Principal,
     session: AsyncSession,
     settings: Settings,
+    background_tasks: BackgroundTasks,
+    idempotency_key: str | None = None,
 ) -> MessageQueued:
     require_brand(principal)
+    payload_hash = request_hash(payload.model_dump(mode="json"))
+    scope = f"conversations.messages:{conversation_id}"
+    if idempotency_key:
+        stored = await idempotency_workflows.replay(
+            session,
+            scope=scope,
+            key=idempotency_key,
+            payload_hash=payload_hash,
+        )
+        if stored is not None:
+            return MessageQueued.model_validate(stored)
+
     result = await conversation_workflows.send_message(
         session,
         settings,
@@ -177,11 +222,27 @@ async def send_message(
         body=payload.body,
         client_message_id=payload.client_message_id,
     )
-    return MessageQueued(
+    response = MessageQueued(
         message_id=result.message_id,
         agent_run_id=result.agent_run_id,
         status="queued",
     )
+    if idempotency_key:
+        await idempotency_workflows.remember(
+            session,
+            scope=scope,
+            key=idempotency_key,
+            payload_hash=payload_hash,
+            status=202,
+            response_body=response.model_dump(mode="json"),
+        )
+    if result.created:
+        background_tasks.add_task(
+            run_agent_turn,
+            conversation_id,
+            result.agent_run_id,
+        )
+    return response
 
 
 async def get_deal_sheet(

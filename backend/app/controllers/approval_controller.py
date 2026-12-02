@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.entities.auth import Principal
 from app.entities.enums import ApprovalDecisionType, ApprovalStatus
+from app.lib.idempotency import request_hash
 from app.lib.pagination import decode_cursor, encode_cursor
 from app.policies.access_policies import require_creator_scope
 from app.queries import conversation_queries
@@ -17,7 +18,7 @@ from app.schemas.approval import (
     ApprovalRead,
 )
 from app.types.errors import AppError
-from app.workflows import approval_workflows
+from app.workflows import approval_workflows, idempotency_workflows
 
 
 async def list_approvals(
@@ -65,9 +66,22 @@ async def decide(
     payload: ApprovalDecisionRequest,
     principal: Principal,
     session: AsyncSession,
+    idempotency_key: str | None = None,
 ) -> ApprovalDecisionResponse:
     approval = await _approval(session, approval_id)
     await _require_scope_for_approval(session, principal, approval)
+    payload_hash = request_hash(payload.model_dump(mode="json"))
+    scope = f"approvals.decision:{approval_id}"
+    if idempotency_key:
+        stored = await idempotency_workflows.replay(
+            session,
+            scope=scope,
+            key=idempotency_key,
+            payload_hash=payload_hash,
+        )
+        if stored is not None:
+            return ApprovalDecisionResponse.model_validate(stored)
+
     result = await approval_workflows.decide(
         session,
         approval_id,
@@ -75,10 +89,20 @@ async def decide(
         payload.free_text,
     )
     updated = await _approval(session, result.approval_id)
-    return ApprovalDecisionResponse(
+    response = ApprovalDecisionResponse(
         approval=await _approval_read(session, updated),
         conversation_status=result.conversation_status,
     )
+    if idempotency_key:
+        await idempotency_workflows.remember(
+            session,
+            scope=scope,
+            key=idempotency_key,
+            payload_hash=payload_hash,
+            status=200,
+            response_body=response.model_dump(mode="json"),
+        )
+    return response
 
 
 async def list_agreements(

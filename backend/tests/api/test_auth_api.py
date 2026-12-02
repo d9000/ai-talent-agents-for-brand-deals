@@ -151,3 +151,40 @@ async def test_conversation_flow(app) -> None:
         inbox = await client.get(f"/api/v1/creators/{creator_id}/conversations")
         assert inbox.status_code == 200
         assert any(item["conversation_id"] == conversation_id for item in inbox.json()["items"])
+
+
+@pytest.mark.asyncio
+async def test_idempotency_key_replays_and_conflicts(app) -> None:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        csrf = await _login(client)
+        creators = await client.get("/api/v1/creators")
+        creator_id = creators.json()["items"][0]["id"]
+        key = f"idem-{uuid4()}"
+        payload = {
+            "creator_id": creator_id,
+            "brand_name": f"Idempotent {uuid4()}",
+            "message": "We have $800 for a Reel.",
+            "client_message_id": f"idem-message-{uuid4()}",
+        }
+
+        first = await client.post(
+            "/api/v1/conversations",
+            json=payload,
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": key},
+        )
+        assert first.status_code == 201
+        replay = await client.post(
+            "/api/v1/conversations",
+            json=payload,
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": key},
+        )
+        assert replay.status_code == 201
+        assert replay.json() == first.json()
+
+        conflict = await client.post(
+            "/api/v1/conversations",
+            json={**payload, "brand_name": "Different Brand"},
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": key},
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"

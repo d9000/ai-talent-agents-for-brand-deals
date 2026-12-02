@@ -149,6 +149,13 @@ def make_draft_node(gateway: ModelGateway) -> AsyncNode:
         updated["effort"] = result.effort
         updated["fallback_used"] = result.fallback_used
         updated["fallback_reason"] = result.fallback_reason
+        updated["prompt_tokens"] = result.prompt_tokens
+        updated["cached_input_tokens"] = result.cached_input_tokens
+        updated["completion_tokens"] = result.completion_tokens
+        updated["reasoning_tokens"] = result.reasoning_tokens
+        updated["cost_usd"] = result.cost_usd
+        updated["ttft_ms"] = result.ttft_ms
+        updated["latency_ms"] = result.latency_ms
         updated["attempt"] = state.get("attempt", 0) + 1
         return updated
 

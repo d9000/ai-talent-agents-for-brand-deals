@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import TypedDict
 from uuid import UUID
 
@@ -47,5 +48,12 @@ class AgentState(TypedDict, total=False):
     effort: str
     fallback_used: bool
     fallback_reason: str | None
+    prompt_tokens: int
+    cached_input_tokens: int
+    completion_tokens: int
+    reasoning_tokens: int
+    cost_usd: Decimal
+    ttft_ms: int
+    latency_ms: int
     error: str | None
     attempt: int

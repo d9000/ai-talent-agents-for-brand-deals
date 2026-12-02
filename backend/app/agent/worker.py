@@ -1,0 +1,606 @@
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+from uuid import UUID
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent.extraction import extract_terms
+from app.agent.graph import run_agent
+from app.agent.llm_gateway import ModelGateway
+from app.agent.providers.errors import ProviderError
+from app.agent.providers.factory import build_gateway
+from app.agent.state import AgentState
+from app.commands import (
+    agent_run_commands,
+    agreement_commands,
+    approval_commands,
+    conversation_commands,
+)
+from app.config import Settings, get_settings
+from app.db.session import session_factory
+from app.entities.agent import ApprovalSnapshot
+from app.entities.conversation import ConversationContext
+from app.entities.creator import ActiveDealContext, CreatorContext, CreatorVoice
+from app.entities.deal import (
+    CreatorRules,
+    DealTerms,
+    DeliverableRequest,
+    Quote,
+    RateCard,
+    RateCardItem,
+)
+from app.entities.enums import (
+    ApprovalReasonCode,
+    ApprovalStatus,
+    ConversationStatus,
+    DealSheetStatus,
+    DeliverableKind,
+    Intent,
+    MessageAuthor,
+    RateUnit,
+)
+from app.lib.event_bus import event_bus
+from app.queries import conversation_queries, creator_queries
+from app.rules.terms_rules import canonical_terms, terms_hash
+
+logger = structlog.get_logger(__name__)
+
+
+class AgentTurnError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class PersistedTurn:
+    status: str
+    needs_attention: bool
+    version: int | None = None
+    total: Decimal | None = None
+    approval_id: UUID | None = None
+    message_id: UUID | None = None
+
+
+async def run_agent_turn(
+    conversation_id: UUID,
+    run_id: UUID,
+    *,
+    gateway: ModelGateway | None = None,
+    settings: Settings | None = None,
+) -> None:
+    settings = settings or get_settings()
+    gateway = gateway or build_gateway(settings)
+
+    async with session_factory() as session:
+        run = await conversation_queries.get_agent_run(session, run_id)
+        if run is None or run.status != "running":
+            return
+
+        try:
+            if gateway is None:
+                raise AgentTurnError(
+                    "MODEL_UNAVAILABLE",
+                    "No model provider is configured.",
+                )
+
+            conversation = await conversation_queries.get_conversation(
+                session,
+                conversation_id,
+            )
+            if conversation is None:
+                raise AgentTurnError("NOT_FOUND", "Conversation not found.")
+            inbound = await conversation_queries.get_message(session, run.inbound_message_id)
+            if inbound is None:
+                raise AgentTurnError("NOT_FOUND", "Inbound message not found.")
+            brand = await conversation_queries.get_brand(session, conversation.brand_id)
+
+            creator_context, rate_card = await _creator_context(session, conversation.creator_id)
+            conversation_context = await _conversation_context(
+                session,
+                conversation.id,
+                brand.name if brand is not None else "Brand",
+                conversation.current_offer_total is not None,
+            )
+            terms = await extract_terms(
+                gateway,
+                inbound.body,
+                tuple(item.kind.value for item in rate_card.items.values()),
+            )
+            if terms is None:
+                terms = await _terms_from_deal_sheet(session, conversation.id)
+
+            approval = await _approval_snapshot(session, conversation.id, terms)
+            state: AgentState = {
+                "conversation_id": conversation.id,
+                "creator_id": conversation.creator_id,
+                "brand_id": conversation.brand_id,
+                "inbound_message_id": inbound.id,
+                "inbound_body": inbound.body,
+                "creator_context": creator_context,
+                "conversation_context": conversation_context,
+                "deal_terms": terms,
+                "effort": run.effort,
+                "attempt": 0,
+            }
+            if approval is not None:
+                state["approval"] = approval
+
+            result = await run_agent(gateway, state)
+            persisted = await _persist_result(
+                session,
+                run,
+                conversation,
+                inbound.body,
+                result,
+            )
+            await session.commit()
+            _publish_result(conversation.id, result, persisted)
+        except AgentTurnError as exc:
+            await session.rollback()
+            await _fail(session, run_id, exc.code)
+            event_bus.publish(
+                conversation_id,
+                {
+                    "event": "error",
+                    "data": {
+                        "code": exc.code,
+                        "title": "Agent unavailable",
+                        "detail": str(exc),
+                        "retryable": exc.code == "MODEL_UNAVAILABLE",
+                    },
+                },
+            )
+        except ProviderError as exc:
+            await session.rollback()
+            logger.warning(
+                "agent_provider_unavailable",
+                conversation_id=str(conversation_id),
+                provider=exc.provider,
+                status_code=exc.status_code,
+                retryable=exc.retryable,
+            )
+            await _fail(session, run_id, "MODEL_UNAVAILABLE")
+            event_bus.publish(
+                conversation_id,
+                {
+                    "event": "error",
+                    "data": {
+                        "code": "MODEL_UNAVAILABLE",
+                        "title": "Model unavailable",
+                        "detail": str(exc),
+                        "retryable": True,
+                    },
+                },
+            )
+        except Exception:
+            await session.rollback()
+            logger.exception("agent_turn_failed", conversation_id=str(conversation_id))
+            await _fail(session, run_id, "AGENT_UNAVAILABLE")
+            event_bus.publish(
+                conversation_id,
+                {
+                    "event": "error",
+                    "data": {
+                        "code": "AGENT_UNAVAILABLE",
+                        "title": "Agent unavailable",
+                        "detail": "The agent could not finish this turn.",
+                        "retryable": True,
+                    },
+                },
+            )
+
+
+async def _creator_context(
+    session: AsyncSession,
+    creator_id: UUID,
+) -> tuple[CreatorContext, RateCard]:
+    creator = await creator_queries.get_creator(session, creator_id)
+    rate_card = await creator_queries.get_current_rate_card(session, creator_id)
+    if creator is None or rate_card is None:
+        raise AgentTurnError("NOT_FOUND", "Creator context is incomplete.")
+    items = await creator_queries.list_rate_card_items(session, rate_card.id)
+    rules = await creator_queries.get_rules(session, rate_card.id)
+    voice = await creator_queries.get_voice(session, creator_id)
+    active_deals = await creator_queries.list_active_deals(session, creator_id)
+    if rules is None or voice is None:
+        raise AgentTurnError("NOT_FOUND", "Creator rules or voice are missing.")
+
+    rate_items = {
+        DeliverableKind(item.kind): RateCardItem(
+            kind=DeliverableKind(item.kind),
+            list_price=item.list_price,
+            floor_price=item.floor_price,
+            unit=RateUnit(item.unit),
+        )
+        for item in items
+    }
+    card = RateCard(version=rate_card.version, items=rate_items)
+    creator_rules = CreatorRules(
+        usage_rate_pct=rules.usage_rate_pct,
+        usage_max_days=rules.usage_max_days,
+        exclusivity_rate_pct=rules.exclusivity_rate_pct,
+        exclusivity_max_days=rules.exclusivity_max_days,
+        bundle_min_items=rules.bundle_min_items,
+        bundle_discount_pct=rules.bundle_discount_pct,
+        payment_terms_max_days=rules.payment_terms_max_days,
+        blocked_categories=tuple(rules.blocked_categories),
+        approval_categories=tuple(rules.approval_categories),
+        approval_formats=tuple(rules.approval_formats),
+        notes=rules.notes,
+    )
+    creator_voice = CreatorVoice(
+        tone=voice.tone,
+        style=voice.style,
+        emoji_policy=voice.emoji_policy,
+        examples=tuple(voice.examples),
+    )
+    deals = tuple(
+        ActiveDealContext(
+            brand_name=deal.brand_name,
+            category=deal.category,
+            exclusivity_scope=deal.exclusivity_scope,
+            ends_at=deal.ends_at,
+        )
+        for deal in active_deals
+    )
+    return (
+        CreatorContext(
+            creator_id=creator.id,
+            display_name=creator.display_name,
+            currency=creator.currency,
+            rate_card=card,
+            rules=creator_rules,
+            voice=creator_voice,
+            active_deals=deals,
+        ),
+        card,
+    )
+
+
+async def _conversation_context(
+    session: AsyncSession,
+    conversation_id: UUID,
+    brand_name: str,
+    has_previous_offer: bool,
+) -> ConversationContext:
+    messages = await conversation_queries.list_messages(
+        session,
+        conversation_id,
+        limit=20,
+        offset=0,
+    )
+    recent = tuple(f"{message.author}: {message.body}" for message in messages[-10:])
+    return ConversationContext(
+        conversation_id=conversation_id,
+        brand_name=brand_name,
+        recent_messages=recent,
+        has_previous_offer=has_previous_offer,
+    )
+
+
+async def _approval_snapshot(
+    session: AsyncSession,
+    conversation_id: UUID,
+    terms: DealTerms | None,
+) -> ApprovalSnapshot | None:
+    if terms is None:
+        return None
+    row = await conversation_queries.get_latest_approval(session, conversation_id)
+    if row is None:
+        return None
+    return ApprovalSnapshot(
+        reason_code=ApprovalReasonCode(row.reason_code),
+        terms=terms,
+        terms_hash=row.terms_hash,
+        status=ApprovalStatus(row.status),
+        recommendation=row.agent_recommendation,
+        approval_id=row.id,
+    )
+
+
+async def _persist_result(
+    session: AsyncSession,
+    run: Any,
+    conversation: Any,
+    inbound_body: str,
+    result: AgentState,
+) -> PersistedTurn:
+    quote = result.get("quote")
+    terms = result.get("deal_terms")
+    intent = result.get("intent")
+    qualification = result.get("qualification")
+    approval = result.get("approval")
+    decision = result.get("close_decision")
+    draft = result.get("draft")
+
+    if qualification is not None and qualification.is_spam:
+        status = ConversationStatus.FILTERED
+    elif intent is Intent.DECLINE or (
+        qualification is not None and qualification.blocked_category is not None
+    ):
+        status = ConversationStatus.DECLINED
+    elif decision is not None and decision.allowed:
+        status = ConversationStatus.CLOSED
+    elif approval is not None:
+        status = ConversationStatus.AWAITING_CREATOR
+    elif quote is None:
+        status = ConversationStatus.QUALIFYING
+    else:
+        status = ConversationStatus.NEGOTIATING
+
+    needs_attention = status is ConversationStatus.AWAITING_CREATOR
+    filtered_reason = (
+        "spam"
+        if status is ConversationStatus.FILTERED
+        else qualification.blocked_category
+        if qualification is not None and qualification.blocked_category is not None
+        else None
+    )
+
+    deal_sheet = await conversation_queries.get_deal_sheet(session, conversation.id)
+    version_number: int | None = None
+    version_total: Decimal | None = None
+    if quote is not None and terms is not None and deal_sheet is not None:
+        version_number = deal_sheet.current_version + 1
+        version_total = quote.total
+        await conversation_commands.create_quoted_version(
+            session,
+            deal_sheet_id=deal_sheet.id,
+            version=version_number,
+            terms=_terms_payload(terms, quote),
+            quote=quote,
+            currency=conversation.currency,
+        )
+        await conversation_commands.update_deal_sheet(
+            session,
+            deal_sheet,
+            current_version=version_number,
+            status=DealSheetStatus.CLOSED
+            if status is ConversationStatus.CLOSED
+            else DealSheetStatus.QUOTED,
+        )
+
+    approval_id: UUID | None = None
+    if approval is not None and terms is not None and approval.status == ApprovalStatus.PENDING:
+        pending = await conversation_queries.get_pending_approval(session, conversation.id)
+        if pending is None:
+            created = await approval_commands.create_approval(
+                session,
+                conversation_id=conversation.id,
+                reason_code=approval.reason_code,
+                proposed_terms=_terms_payload(terms, quote)
+                if quote is not None
+                else canonical_terms(terms),
+                terms_hash=terms_hash(terms),
+                agent_recommendation=approval.recommendation,
+            )
+            approval_id = created.id
+        else:
+            approval_id = pending.id
+
+    if decision is not None and decision.allowed and quote is not None and terms is not None:
+        first_offer = (
+            conversation.first_offer_total
+            or (terms.offer_total if terms is not None else None)
+            or _first_offer(inbound_body)
+            or quote.total
+        )
+        existing_version = await conversation_queries.get_max_agreement_version(
+            session,
+            conversation.id,
+        )
+        await agreement_commands.create_agreement(
+            session,
+            conversation_id=conversation.id,
+            version=existing_version + 1,
+            terms=_terms_payload(terms, quote),
+            terms_hash=terms_hash(terms),
+            total=quote.total,
+            currency=conversation.currency,
+            first_offer_total=first_offer,
+            uplift_ratio=(quote.total / first_offer).quantize(
+                Decimal("0.0001"),
+                rounding=ROUND_HALF_UP,
+            ),
+        )
+        if deal_sheet is not None:
+            await conversation_commands.update_deal_sheet(
+                session,
+                deal_sheet,
+                current_version=deal_sheet.current_version,
+                status=DealSheetStatus.CLOSED,
+            )
+
+    now = datetime.now(tz=UTC)
+    await conversation_commands.update_conversation(
+        session,
+        conversation,
+        status=status,
+        current_offer_total=quote.total if quote is not None else None,
+        first_offer_total=terms.offer_total if terms is not None else _first_offer(inbound_body),
+        needs_attention=needs_attention,
+        filtered_reason=filtered_reason,
+        last_message_at=now,
+    )
+
+    message_id: UUID | None = None
+    if draft:
+        message = await conversation_commands.create_message(
+            session,
+            conversation_id=conversation.id,
+            author=MessageAuthor.AGENT,
+            body=draft,
+            provider=result.get("provider"),
+            model=result.get("model"),
+            fallback_used=result.get("fallback_used", False),
+        )
+        message_id = message.id
+
+    await agent_run_commands.complete_run(
+        session,
+        run,
+        provider=result.get("provider") or run.provider,
+        model=result.get("model") or run.model,
+        effort=result.get("effort") or run.effort,
+        fallback_used=result.get("fallback_used", False),
+        fallback_reason=result.get("fallback_reason"),
+        prompt_tokens=result.get("prompt_tokens", 0),
+        cached_input_tokens=result.get("cached_input_tokens", 0),
+        completion_tokens=result.get("completion_tokens", 0),
+        reasoning_tokens=result.get("reasoning_tokens", 0),
+        cost_usd=result.get("cost_usd", Decimal("0")),
+        ttft_ms=result.get("ttft_ms", 0),
+        latency_ms=result.get("latency_ms", 0),
+    )
+
+    return PersistedTurn(
+        status=status.value,
+        needs_attention=needs_attention,
+        version=version_number,
+        total=version_total,
+        approval_id=approval_id,
+        message_id=message_id,
+    )
+
+
+def _publish_result(
+    conversation_id: UUID,
+    result: AgentState,
+    persisted: PersistedTurn,
+) -> None:
+    event_bus.publish(
+        conversation_id,
+        {
+            "event": "conversation.updated",
+            "data": {
+                "status": persisted.status,
+                "needs_attention": persisted.needs_attention,
+            },
+        },
+    )
+
+    if persisted.version is not None:
+        event_bus.publish(
+            conversation_id,
+            {
+                "event": "deal_sheet.updated",
+                "data": {
+                    "conversation_id": str(conversation_id),
+                    "version": persisted.version,
+                    "total": str(persisted.total) if persisted.total is not None else None,
+                },
+            },
+        )
+
+    draft = result.get("draft")
+    if draft:
+        event_bus.publish(
+            conversation_id,
+            {
+                "event": "message.completed",
+                "data": {
+                    "message_id": str(persisted.message_id) if persisted.message_id else None,
+                    "body": draft,
+                    "provider": result.get("provider"),
+                    "model": result.get("model"),
+                    "fallback_used": result.get("fallback_used", False),
+                },
+            },
+        )
+
+    approval = result.get("approval")
+    if approval is not None and persisted.approval_id is not None:
+        event_bus.publish(
+            conversation_id,
+            {
+                "event": "approval.requested",
+                "data": {
+                    "approval_id": str(persisted.approval_id),
+                    "reason_code": approval.reason_code.value,
+                    "terms_hash": approval.terms_hash,
+                },
+            },
+        )
+
+
+async def _fail(session: AsyncSession, run_id: UUID, code: str) -> None:
+    run = await conversation_queries.get_agent_run(session, run_id)
+    if run is None:
+        return
+    await agent_run_commands.fail_run(session, run, error_code=code)
+    await session.commit()
+
+
+def _terms_payload(terms: DealTerms, quote: Quote | None) -> dict[str, Any]:
+    payload = canonical_terms(terms)
+    if quote is not None:
+        payload.update(
+            {
+                "subtotal": str(quote.subtotal),
+                "discount": str(quote.discount),
+                "usage_fee": str(quote.usage_fee),
+                "exclusivity_fee": str(quote.exclusivity_fee),
+                "total": str(quote.total),
+            }
+        )
+    return payload
+
+
+async def _terms_from_deal_sheet(session: AsyncSession, conversation_id: UUID) -> DealTerms | None:
+    deal_sheet = await conversation_queries.get_deal_sheet(session, conversation_id)
+    if deal_sheet is None:
+        return None
+    version = await conversation_queries.get_deal_sheet_version(
+        session, deal_sheet.id, deal_sheet.current_version
+    )
+    if version is None or not version.terms:
+        return None
+    payload = version.terms
+    deliverables: list[DeliverableRequest] = []
+    raw_items = payload.get("deliverables")
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            kind = item.get("kind")
+            if not isinstance(kind, str):
+                continue
+            try:
+                kind_enum = DeliverableKind(kind)
+                quantity = int(item.get("quantity") or 1)
+                raw_price = item.get("unit_price")
+                unit_price = Decimal(str(raw_price)) if raw_price is not None else None
+            except (ValueError, ArithmeticError):
+                continue
+            deliverables.append(
+                DeliverableRequest(
+                    kind=kind_enum,
+                    quantity=quantity,
+                    unit_price=unit_price,
+                )
+            )
+    if not deliverables:
+        return None
+    return DealTerms(
+        deliverables=tuple(deliverables),
+        usage_days=int(payload.get("usage_days") or 0),
+        exclusivity_days=int(payload.get("exclusivity_days") or 0),
+        payment_terms_days=int(payload.get("payment_terms_days") or 30),
+        categories=tuple(payload.get("categories") or ()),
+        formats=tuple(payload.get("formats") or ()),
+    )
+
+
+def _first_offer(body: str) -> Decimal | None:
+    match = re.search(r"\$\s*([\d,]+(?:\.\d{1,2})?)", body)
+    if match is None:
+        return None
+    try:
+        return Decimal(match.group(1).replace(",", ""))
+    except ArithmeticError:
+        return None

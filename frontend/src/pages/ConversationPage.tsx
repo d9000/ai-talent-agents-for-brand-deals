@@ -26,6 +26,7 @@ export function ConversationPage() {
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [agentError, setAgentError] = useState<string | null>(null)
   const [queued, setQueued] = useState(false)
   const transcriptRef = useRef<HTMLDivElement | null>(null)
 
@@ -61,7 +62,7 @@ export function ConversationPage() {
   const agreement =
     agreementsQuery.data?.items.find((item) => item.conversation_id === conversationId) ?? null
   const lastMessage = messages[messages.length - 1]
-  const awaitingReply = lastMessage?.author === 'brand' || queued
+  const awaitingReply = !agentError && (lastMessage?.author === 'brand' || queued)
 
   useEffect(() => {
     if (!conversationId) return
@@ -71,17 +72,44 @@ export function ConversationPage() {
       void queryClient.invalidateQueries({ queryKey: ['messages', conversationId] })
       void queryClient.invalidateQueries({ queryKey: ['deal-sheet', conversationId] })
     }
+    const onCompleted = () => {
+      setQueued(false)
+      invalidate()
+    }
+    const onApproval = () => {
+      invalidate()
+      void queryClient.invalidateQueries({ queryKey: ['approvals', creatorId] })
+    }
+    const onError = (event: Event) => {
+      if (!(event instanceof MessageEvent) || !event.data) return
+      try {
+        const data = JSON.parse(event.data) as { detail?: string }
+        setAgentError(data.detail ?? 'The agent could not finish this turn.')
+        setQueued(false)
+      } catch {
+        setAgentError('The agent could not finish this turn.')
+      }
+    }
     source.addEventListener('conversation.updated', invalidate)
-    source.addEventListener('message.completed', invalidate)
+    source.addEventListener('message.completed', onCompleted)
     source.addEventListener('deal_sheet.updated', invalidate)
+    source.addEventListener('approval.requested', onApproval)
+    source.addEventListener('error', onError)
     return () => source.close()
-  }, [conversationId, queryClient])
+  }, [conversationId, creatorId, queryClient])
 
   useEffect(() => {
     if (transcriptRef.current) {
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
     }
   }, [messages.length, queued])
+
+  useEffect(() => {
+    if (lastMessage?.author === 'agent') {
+      setQueued(false)
+      setAgentError(null)
+    }
+  }, [lastMessage])
 
   if (!conversationId || !creatorId) {
     return <ErrorState error={new Error('Missing conversation')} />
@@ -118,6 +146,7 @@ export function ConversationPage() {
     if (!user || !body.trim() || !conversationId) return
     setSending(true)
     setSendError(null)
+    setAgentError(null)
     try {
       await api.sendMessage(user.csrf_token, conversationId, body.trim())
       setBody('')
@@ -193,6 +222,7 @@ export function ConversationPage() {
                 body="The first inbound message will appear here."
               />
             )}
+            {agentError ? <Notice tone="warn">{agentError}</Notice> : null}
             {queued ? (
               <div className="flex items-center gap-2 py-2 text-xs text-muted">
                 <span

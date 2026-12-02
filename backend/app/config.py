@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,7 +24,9 @@ class Settings(BaseSettings):
     demo_password: str = "change-me"
 
     openai_api_key: SecretStr | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
     gemini_api_key: SecretStr | None = None
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
 
     llm_primary_provider: str = "openai"
     llm_primary_model: str = ""
@@ -39,6 +42,12 @@ class Settings(BaseSettings):
     llm_primary_ttft_timeout_seconds: int = 30
     llm_fallback_ttft_timeout_seconds: int = 60
     llm_primary_retries: int = 1
+    llm_primary_input_price: Decimal = Decimal("2.00")
+    llm_primary_cached_input_price: Decimal = Decimal("0.10")
+    llm_primary_output_price: Decimal = Decimal("10.00")
+    llm_fallback_input_price: Decimal = Decimal("1.50")
+    llm_fallback_cached_input_price: Decimal = Decimal("0.075")
+    llm_fallback_output_price: Decimal = Decimal("7.50")
     llm_circuit_failures: int = 3
     llm_circuit_cooldown_seconds: int = 60
 

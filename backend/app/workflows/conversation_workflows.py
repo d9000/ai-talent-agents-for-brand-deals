@@ -19,6 +19,7 @@ class StartConversationResult:
     creator_id: UUID
     brand_id: UUID
     brand_name: str
+    agent_run_id: UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +27,7 @@ class SendMessageResult:
     message_id: UUID
     agent_run_id: UUID
     status: str
+    created: bool
 
 
 async def start_conversation(
@@ -71,7 +73,7 @@ async def start_conversation(
         deal_sheet.id,
         rate_card_version=rate_card.version if rate_card is not None else 1,
     )
-    await conversation_commands.create_agent_run(
+    run = await conversation_commands.create_agent_run(
         session,
         conversation_id=conversation.id,
         inbound_message_id=message.id,
@@ -87,6 +89,7 @@ async def start_conversation(
         creator_id=creator.id,
         brand_id=brand.id,
         brand_name=brand.name,
+        agent_run_id=run.id,
     )
 
 
@@ -123,6 +126,7 @@ async def send_message(
                     message_id=existing.id,
                     agent_run_id=run.id,
                     status=run.status,
+                    created=False,
                 )
 
     try:
@@ -156,4 +160,5 @@ async def send_message(
         message_id=message.id,
         agent_run_id=run.id,
         status=run.status,
+        created=True,
     )

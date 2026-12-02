@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -95,6 +95,63 @@ async def get_agent_run_by_inbound_message(
     return await session.scalar(
         select(AgentRun).where(AgentRun.inbound_message_id == inbound_message_id)
     )
+
+
+async def get_agent_run(session: AsyncSession, run_id: UUID) -> AgentRun | None:
+    return await session.get(AgentRun, run_id)
+
+
+async def get_message(session: AsyncSession, message_id: UUID) -> Message | None:
+    return await session.get(Message, message_id)
+
+
+async def get_pending_approval(
+    session: AsyncSession,
+    conversation_id: UUID,
+) -> Approval | None:
+    return await session.scalar(
+        select(Approval)
+        .where(
+            Approval.conversation_id == conversation_id,
+            Approval.status == "pending",
+        )
+        .order_by(Approval.created_at.desc())
+        .limit(1)
+    )
+
+
+async def get_latest_approval(
+    session: AsyncSession,
+    conversation_id: UUID,
+) -> Approval | None:
+    return await session.scalar(
+        select(Approval)
+        .where(Approval.conversation_id == conversation_id)
+        .order_by(Approval.created_at.desc())
+        .limit(1)
+    )
+
+
+async def get_latest_agreement(
+    session: AsyncSession,
+    conversation_id: UUID,
+) -> Agreement | None:
+    return await session.scalar(
+        select(Agreement)
+        .where(Agreement.conversation_id == conversation_id)
+        .order_by(Agreement.version.desc())
+        .limit(1)
+    )
+
+
+async def get_max_agreement_version(
+    session: AsyncSession,
+    conversation_id: UUID,
+) -> int:
+    value = await session.scalar(
+        select(func.max(Agreement.version)).where(Agreement.conversation_id == conversation_id)
+    )
+    return int(value or 0)
 
 
 async def get_deal_sheet(

@@ -16,6 +16,8 @@ from app.entities.deal import (
 from app.entities.enums import DeliverableKind, RateUnit
 
 os.environ.setdefault("APP_ENV", "test")
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if TEST_DATABASE_URL:
     os.environ["DATABASE_URL"] = TEST_DATABASE_URL

@@ -70,10 +70,12 @@ flowchart LR
 | `DEMO_USERNAME` | yes | Demo login |
 | `DEMO_PASSWORD` | yes | Demo password, published in README |
 | `OPENAI_API_KEY` | yes | Primary provider key |
+| `OPENAI_BASE_URL` | no | Primary API base URL |
 | `LLM_PRIMARY_PROVIDER` | yes | `openai` |
 | `LLM_PRIMARY_MODEL` | yes | `gpt-6.2-sol` |
 | `LLM_PRIMARY_EFFORT` | yes | `high` |
 | `GEMINI_API_KEY` | yes | Fallback provider key |
+| `GEMINI_BASE_URL` | no | Fallback API base URL |
 | `LLM_FALLBACK_PROVIDER` | yes | `google` |
 | `LLM_FALLBACK_MODEL` | yes | `gemini-4-hydrogen` |
 | `LLM_FALLBACK_EFFORT` | yes | `xhigh` |
@@ -85,6 +87,12 @@ flowchart LR
 | `LLM_PRIMARY_TTFT_TIMEOUT_SECONDS` | yes | Primary first-token timeout |
 | `LLM_FALLBACK_TTFT_TIMEOUT_SECONDS` | yes | Fallback first-token timeout |
 | `LLM_PRIMARY_RETRIES` | yes | Retries before fallback |
+| `LLM_PRIMARY_INPUT_PRICE` | no | USD per 1M input tokens |
+| `LLM_PRIMARY_CACHED_INPUT_PRICE` | no | USD per 1M cached input tokens |
+| `LLM_PRIMARY_OUTPUT_PRICE` | no | USD per 1M output tokens |
+| `LLM_FALLBACK_INPUT_PRICE` | no | USD per 1M input tokens |
+| `LLM_FALLBACK_CACHED_INPUT_PRICE` | no | USD per 1M cached input tokens |
+| `LLM_FALLBACK_OUTPUT_PRICE` | no | USD per 1M output tokens |
 | `LLM_CIRCUIT_FAILURES` | yes | Failures before opening circuit |
 | `LLM_CIRCUIT_COOLDOWN_SECONDS` | yes | Circuit cooldown |
 | `SENTRY_DSN` | no | Empty disables Sentry |
@@ -112,7 +120,7 @@ flowchart LR
 
 GitHub Actions on every push and pull request:
 
-1. Backend: `ruff format --check`, `ruff check`, `mypy`, `lint-imports`, `pytest` against a PostgreSQL service.
+1. Backend: `ruff format --check`, `ruff check`, `mypy`, `lint-imports`, and `pytest --cov=app` against a PostgreSQL service. Coverage must stay above 90%; the build fails below the configured threshold.
 2. Frontend: install, lint, typecheck, `vitest`, build.
 3. Docker: build the production image.
 4. On `main`: Railway deploys the image; the release runs migrations and seed.

@@ -22,6 +22,7 @@ class DealTerms:
     payment_terms_days: int = 30
     categories: tuple[str, ...] = ()
     formats: tuple[str, ...] = ()
+    offer_total: Decimal | None = None
 
     @property
     def has_deliverables(self) -> bool:

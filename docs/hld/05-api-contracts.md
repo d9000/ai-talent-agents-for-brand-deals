@@ -1,10 +1,10 @@
 # 05 — API Contracts
 
-**Status:** Draft v0.2 · 2026-12-01
+**Status:** Draft v0.3 · 2026-12-01
 
 ---
 
-**Implementation status:** authentication, creators, conversations, messages, deal-sheet reads, approvals, agreements, and the SSE heartbeat are implemented. Agent execution/event publishing and `Idempotency-Key` replay are the next slice.
+**Implementation status:** authentication, creators, conversations, messages, deal-sheet reads, approvals, agreements, `Idempotency-Key` replay, and the background agent worker are implemented. SSE emits status, completion, deal-sheet, approval, and error events; token-level deltas remain a later optimization.
 
 ## 5.1 Conventions
 

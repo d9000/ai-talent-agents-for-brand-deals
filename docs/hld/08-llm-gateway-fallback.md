@@ -1,8 +1,10 @@
 # 08 — LLM Gateway and Model Fallback
 
-**Status:** Draft v0.2
+**Status:** Draft v0.3 · 2026-12-01
 
 ---
+
+**Implementation status:** the OpenAI Responses and Gemini adapters, retry/fallback wrapper, background agent worker, conversation event bus, and idempotency replay are implemented. Live provider calls require the two API keys.
 
 ## 8.1 Summary
 
@@ -67,10 +69,12 @@ If the fallback fails the tool-call contract, the fallback is degraded to a non-
 | `LLM_PRIMARY_MODEL` | Primary model id | `gpt-6.2-sol` |
 | `LLM_PRIMARY_EFFORT` | Primary reasoning effort | `high` |
 | `OPENAI_API_KEY` | Primary key | required |
+| `OPENAI_BASE_URL` | Primary API base | `https://api.openai.com/v1` |
 | `LLM_FALLBACK_PROVIDER` | Fallback provider id | `google` |
 | `LLM_FALLBACK_MODEL` | Fallback model id | `gemini-4-hydrogen` |
 | `LLM_FALLBACK_EFFORT` | Fallback reasoning effort | `xhigh` |
 | `GEMINI_API_KEY` | Fallback key | required |
+| `GEMINI_BASE_URL` | Fallback API base | `https://generativelanguage.googleapis.com/v1beta` |
 | `LLM_FALLBACK_ENABLED` | Disable fallback in tests | `true` |
 | `LLM_TEMPERATURE` | Optional; omit for reasoning models that reject it | unset |
 | `LLM_MAX_OUTPUT_TOKENS` | Per-call cap | e.g. `8192` |
@@ -79,6 +83,12 @@ If the fallback fails the tool-call contract, the fallback is degraded to a non-
 | `LLM_PRIMARY_TTFT_TIMEOUT_SECONDS` | Primary first-token timeout | `30` |
 | `LLM_FALLBACK_TTFT_TIMEOUT_SECONDS` | Fallback first-token timeout | `60` |
 | `LLM_PRIMARY_RETRIES` | Retries before fallback | `1` |
+| `LLM_PRIMARY_INPUT_PRICE` | USD per 1M input tokens | `2.00` |
+| `LLM_PRIMARY_CACHED_INPUT_PRICE` | USD per 1M cached input tokens | `0.10` |
+| `LLM_PRIMARY_OUTPUT_PRICE` | USD per 1M output tokens | `10.00` |
+| `LLM_FALLBACK_INPUT_PRICE` | USD per 1M input tokens | `1.50` |
+| `LLM_FALLBACK_CACHED_INPUT_PRICE` | USD per 1M cached input tokens | `0.075` |
+| `LLM_FALLBACK_OUTPUT_PRICE` | USD per 1M output tokens | `7.50` |
 | `LLM_CIRCUIT_FAILURES` | Failures before opening circuit | `3` |
 | `LLM_CIRCUIT_COOLDOWN_SECONDS` | Open duration | `60` |
 | `SENTRY_DSN` | Error reporting | empty disables |

@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
+from app.lib.event_bus import event_bus
 from app.queries import conversation_queries
 from app.types.errors import AppError
 
@@ -31,20 +32,41 @@ async def stream(
         "needs_attention": conversation.needs_attention,
     }
 
+    queue, history = event_bus.subscribe(conversation_id)
+
     async def events() -> AsyncIterator[dict[str, str]]:
         event_id = 0
-        yield {
-            "event": "conversation.updated",
-            "id": str(event_id),
-            "data": json.dumps(initial),
-        }
-        while True:
-            await asyncio.sleep(15)
-            event_id += 1
+        try:
             yield {
-                "event": "heartbeat",
+                "event": "conversation.updated",
                 "id": str(event_id),
-                "data": json.dumps({"timestamp": datetime.now(tz=UTC).isoformat()}),
+                "data": json.dumps(initial),
             }
+            for event in history:
+                event_id = max(event_id, int(event.get("id", event_id)))
+                yield {
+                    "event": str(event.get("event", "message")),
+                    "id": str(event_id),
+                    "data": json.dumps(event.get("data", {})),
+                }
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except TimeoutError:
+                    event_id += 1
+                    yield {
+                        "event": "heartbeat",
+                        "id": str(event_id),
+                        "data": json.dumps({"timestamp": datetime.now(tz=UTC).isoformat()}),
+                    }
+                    continue
+                event_id = max(event_id, int(event.get("id", event_id + 1)))
+                yield {
+                    "event": str(event.get("event", "message")),
+                    "id": str(event_id),
+                    "data": json.dumps(event.get("data", {})),
+                }
+        finally:
+            event_bus.unsubscribe(conversation_id, queue)
 
     return EventSourceResponse(events(), ping=15)
