@@ -57,8 +57,10 @@ async def create_message(
     provider: str | None = None,
     model: str | None = None,
     fallback_used: bool = False,
+    message_id: UUID | None = None,
 ) -> Message:
     message = Message(
+        id=message_id,
         conversation_id=conversation_id,
         author=author.value,
         body=body,

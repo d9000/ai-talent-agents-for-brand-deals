@@ -177,7 +177,12 @@ export function SettingsPage() {
         <RulesEditor creatorId={creatorId} csrf={user.csrf_token} rules={rulesQuery.data} />
       ) : null}
       {tab === 'voice' ? (
-        <VoiceEditor creatorId={creatorId} csrf={user.csrf_token} voice={voiceQuery.data} />
+        <VoiceEditor
+          creatorId={creatorId}
+          csrf={user.csrf_token}
+          voice={voiceQuery.data}
+          languages={creator.languages}
+        />
       ) : null}
     </div>
   )
@@ -509,10 +514,12 @@ function VoiceEditor({
   creatorId,
   csrf,
   voice,
+  languages,
 }: {
   creatorId: string
   csrf: string
   voice: Voice
+  languages: string[]
 }) {
   const queryClient = useQueryClient()
   const [tone, setTone] = useState(voice.tone)
@@ -567,6 +574,9 @@ function VoiceEditor({
         <Field label="Emoji policy">
           <Input value={emojiPolicy} onChange={(event) => setEmojiPolicy(event.target.value)} />
         </Field>
+        <Field label="Languages">
+          <Input value={languages.join(' · ')} readOnly aria-readonly="true" />
+        </Field>
         <Field label="Example messages" hint="One per line">
           <Textarea
             value={examples}
@@ -574,6 +584,17 @@ function VoiceEditor({
             className="min-h-36"
           />
         </Field>
+      </div>
+
+      <div className="border border-line bg-surface p-5">
+        <SectionLabel>Preview</SectionLabel>
+        <p className="mt-3 max-w-2xl font-display text-2xl leading-9 tracking-tight">
+          “{voicePreview(examples)}”
+        </p>
+        <p className="mt-2 text-xs leading-5 text-muted">
+          A standard reply shaped by {tone.toLowerCase()} tone, {style.toLowerCase()} style, and the
+          {emojiPolicy.toLowerCase()} emoji policy.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -610,4 +631,13 @@ function lines(value: string): string[] {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
+}
+
+function voicePreview(examples: string): string {
+  const example = examples
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean)
+  if (example) return example
+  return `Thanks for thinking of me — I'd love to make this work. Here's the number that works for me, and I'm happy to talk through the details.`
 }

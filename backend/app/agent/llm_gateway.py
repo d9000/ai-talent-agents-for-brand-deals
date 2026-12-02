@@ -40,6 +40,17 @@ class ModelChunk:
     text: str | None = None
     tool_call: ToolCall | None = None
     done: bool = False
+    provider: str | None = None
+    model: str | None = None
+    prompt_tokens: int = 0
+    cached_input_tokens: int = 0
+    completion_tokens: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: Decimal = Decimal("0")
+    ttft_ms: int = 0
+    latency_ms: int = 0
+    fallback_used: bool = False
+    fallback_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,5 +98,5 @@ class StubModelGateway:
         )
 
     async def stream(self, request: ModelRequest) -> AsyncIterator[ModelChunk]:
-        yield ModelChunk(text=self._text)
-        yield ModelChunk(done=True)
+        yield ModelChunk(text=self._text, provider=self._provider, model=self._model)
+        yield ModelChunk(done=True, provider=self._provider, model=self._model)

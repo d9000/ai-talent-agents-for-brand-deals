@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -130,13 +130,48 @@ async def run_agent_turn(
             if approval is not None:
                 state["approval"] = approval
 
-            result = await run_agent(gateway, state)
+            stream_message_id = uuid4()
+            stream_started = False
+
+            def publish_delta(delta: str) -> None:
+                nonlocal stream_started
+                if not stream_started:
+                    stream_started = True
+                    event_bus.publish(
+                        conversation.id,
+                        {
+                            "event": "message.started",
+                            "data": {
+                                "message_id": str(stream_message_id),
+                                "role": "agent",
+                            },
+                        },
+                        store=False,
+                    )
+                event_bus.publish(
+                    conversation.id,
+                    {
+                        "event": "message.delta",
+                        "data": {
+                            "message_id": str(stream_message_id),
+                            "delta": delta,
+                        },
+                    },
+                    store=False,
+                )
+
+            result = await run_agent(
+                gateway,
+                state,
+                on_delta=publish_delta,
+            )
             persisted = await _persist_result(
                 session,
                 run,
                 conversation,
                 inbound.body,
                 result,
+                stream_message_id=stream_message_id,
             )
             await session.commit()
             _publish_result(conversation.id, result, persisted)
@@ -309,6 +344,8 @@ async def _persist_result(
     conversation: Any,
     inbound_body: str,
     result: AgentState,
+    *,
+    stream_message_id: UUID | None = None,
 ) -> PersistedTurn:
     quote = result.get("quote")
     terms = result.get("deal_terms")
@@ -438,6 +475,7 @@ async def _persist_result(
             provider=result.get("provider"),
             model=result.get("model"),
             fallback_used=result.get("fallback_used", False),
+            message_id=stream_message_id,
         )
         message_id = message.id
 

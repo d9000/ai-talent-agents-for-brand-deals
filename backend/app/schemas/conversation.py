@@ -38,6 +38,8 @@ class ConversationSummary(BaseModel):
     priority_score: float
     needs_attention: bool
     last_message_at: datetime | None
+    last_message_preview: str | None = None
+    last_message_author: str | None = None
 
 
 class ConversationListResponse(BaseModel):

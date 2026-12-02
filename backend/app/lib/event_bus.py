@@ -29,14 +29,21 @@ class ConversationEventBus:
         if not subscribers:
             self._subscribers.pop(conversation_id, None)
 
-    def publish(self, conversation_id: UUID, event: dict[str, Any]) -> None:
+    def publish(
+        self,
+        conversation_id: UUID,
+        event: dict[str, Any],
+        *,
+        store: bool = True,
+    ) -> None:
         sequence = self._next_id.get(conversation_id, 0) + 1
         self._next_id[conversation_id] = sequence
         stored = {**event, "id": sequence}
-        history = self._history.setdefault(conversation_id, [])
-        history.append(stored)
-        if len(history) > 50:
-            del history[: len(history) - 50]
+        if store:
+            history = self._history.setdefault(conversation_id, [])
+            history.append(stored)
+            if len(history) > 50:
+                del history[: len(history) - 50]
         for queue in list(self._subscribers.get(conversation_id, ())):
             queue.put_nowait(stored)
 

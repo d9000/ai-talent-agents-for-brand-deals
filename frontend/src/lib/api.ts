@@ -109,6 +109,8 @@ export type ConversationSummary = {
   priority_score: number
   needs_attention: boolean
   last_message_at: string | null
+  last_message_preview: string | null
+  last_message_author: string | null
 }
 
 export type ConversationDetail = {

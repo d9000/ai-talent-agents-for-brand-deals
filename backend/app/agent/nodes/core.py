@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 
-from app.agent.llm_gateway import ModelGateway, ModelRequest
+from app.agent.llm_gateway import ModelChunk, ModelGateway, ModelRequest, ModelResult
 from app.agent.prompts.draft import build_draft_messages
 from app.agent.state import AgentState
 from app.entities.agent import ApprovalSnapshot, Qualification
@@ -134,14 +134,25 @@ def gather(state: AgentState) -> AgentState:
     return updated
 
 
-def make_draft_node(gateway: ModelGateway) -> AsyncNode:
+def make_draft_node(
+    gateway: ModelGateway,
+    on_delta: Callable[[str], None] | None = None,
+) -> AsyncNode:
     async def draft(state: AgentState) -> AgentState:
-        result = await gateway.complete(
-            ModelRequest(
-                messages=build_draft_messages(state),
-                effort=state.get("effort") or "high",
-            )
+        request = ModelRequest(
+            messages=build_draft_messages(state),
+            effort=state.get("effort") or "high",
         )
+        parts: list[str] = []
+        final: ModelChunk | None = None
+        async for chunk in gateway.stream(request):
+            if chunk.text:
+                parts.append(chunk.text)
+                if on_delta is not None:
+                    on_delta(chunk.text)
+            final = chunk
+
+        result = _stream_result("".join(parts), final, request)
         updated = state.copy()
         updated["draft"] = result.text
         updated["provider"] = result.provider
@@ -160,6 +171,29 @@ def make_draft_node(gateway: ModelGateway) -> AsyncNode:
         return updated
 
     return draft
+
+
+def _stream_result(
+    text: str,
+    final: ModelChunk | None,
+    request: ModelRequest,
+) -> ModelResult:
+    return ModelResult(
+        text=text,
+        tool_calls=(),
+        provider=final.provider if final and final.provider else "unknown",
+        model=final.model if final and final.model else "unknown",
+        effort=request.effort,
+        prompt_tokens=final.prompt_tokens if final else 0,
+        cached_input_tokens=final.cached_input_tokens if final else 0,
+        completion_tokens=final.completion_tokens if final else 0,
+        reasoning_tokens=final.reasoning_tokens if final else 0,
+        cost_usd=final.cost_usd if final else Decimal("0"),
+        ttft_ms=final.ttft_ms if final else 0,
+        latency_ms=final.latency_ms if final else 0,
+        fallback_used=final.fallback_used if final else False,
+        fallback_reason=final.fallback_reason if final else None,
+    )
 
 
 def guard(state: AgentState) -> AgentState:

@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 import httpx
@@ -84,15 +85,36 @@ async def test_openai_http_and_transport_errors_are_provider_errors() -> None:
 
 
 @pytest.mark.asyncio
-async def test_openai_stream_yields_text_and_done() -> None:
+async def test_openai_stream_yields_deltas_and_usage() -> None:
+    events = [
+        {"type": "response.output_text.delta", "delta": "streamed "},
+        {"type": "response.output_text.delta", "delta": "reply"},
+        {
+            "type": "response.completed",
+            "response": {
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 4,
+                    "input_tokens_details": {"cached_tokens": 2},
+                }
+            },
+        },
+    ]
     gateway = _openai(
-        lambda request: httpx.Response(200, json={"output_text": "streamed", "usage": {}})
+        lambda request: httpx.Response(
+            200,
+            content="\n\n".join(f"data: {json.dumps(event)}" for event in events) + "\n\n",
+            headers={"content-type": "text/event-stream"},
+        )
     )
 
     chunks = [chunk async for chunk in gateway.stream(_request())]
 
-    assert chunks[0].text == "streamed"
+    assert [chunk.text for chunk in chunks if chunk.text] == ["streamed ", "reply"]
     assert chunks[-1].done is True
+    assert chunks[-1].prompt_tokens == 10
+    assert chunks[-1].completion_tokens == 4
+    assert chunks[-1].cost_usd == Decimal("0.000056")
 
 
 @pytest.mark.asyncio
@@ -138,15 +160,30 @@ async def test_gemini_http_and_transport_errors_are_provider_errors() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_stream_yields_text_and_done() -> None:
+async def test_gemini_stream_yields_deltas_and_usage() -> None:
+    events = [
+        {"candidates": [{"content": {"parts": [{"text": "gemini "}]}}]},
+        {
+            "candidates": [{"content": {"parts": [{"text": "stream"}]}}],
+            "usageMetadata": {
+                "promptTokenCount": 10,
+                "candidatesTokenCount": 2,
+                "thoughtsTokenCount": 2,
+            },
+        },
+    ]
     gateway = _gemini(
         lambda request: httpx.Response(
             200,
-            json={"candidates": [{"content": {"parts": [{"text": "gemini stream"}]}}]},
+            content="\n\n".join(f"data: {json.dumps(event)}" for event in events) + "\n\n",
+            headers={"content-type": "text/event-stream"},
         )
     )
 
     chunks = [chunk async for chunk in gateway.stream(_request())]
 
-    assert chunks[0].text == "gemini stream"
+    assert [chunk.text for chunk in chunks if chunk.text] == ["gemini ", "stream"]
     assert chunks[-1].done is True
+    assert chunks[-1].prompt_tokens == 10
+    assert chunks[-1].completion_tokens == 4
+    assert chunks[-1].cost_usd == Decimal("0.000060")

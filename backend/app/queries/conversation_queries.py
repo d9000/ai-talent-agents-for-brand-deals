@@ -75,6 +75,18 @@ async def list_messages(
     ).all()
 
 
+async def get_last_message(
+    session: AsyncSession,
+    conversation_id: UUID,
+) -> Message | None:
+    return await session.scalar(
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )
+
+
 async def get_message_by_client_id(
     session: AsyncSession,
     conversation_id: UUID,

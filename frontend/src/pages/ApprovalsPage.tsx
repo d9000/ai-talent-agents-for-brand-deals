@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
@@ -14,7 +14,7 @@ import {
   Skeleton,
   Textarea,
 } from '../components/ui'
-import { api, type Approval } from '../lib/api'
+import { api, type Approval, type ApprovalList } from '../lib/api'
 import { formatDate, formatMoney, formatNumber, reasonLabel } from '../lib/format'
 
 export function ApprovalsPage() {
@@ -22,6 +22,10 @@ export function ApprovalsPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<string | null>(null)
+  const [decisionError, setDecisionError] = useState<string | null>(null)
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const previousApprovalCount = useRef(0)
+  const approvalsKey = ['approvals', creatorId, 'pending']
 
   const creatorQuery = useQuery({
     queryKey: ['creator', creatorId],
@@ -29,10 +33,23 @@ export function ApprovalsPage() {
     enabled: Boolean(creatorId),
   })
   const approvalsQuery = useQuery({
-    queryKey: ['approvals', creatorId, 'pending'],
+    queryKey: approvalsKey,
     queryFn: () => api.listApprovals(creatorId ?? '', 'pending'),
     enabled: Boolean(creatorId),
   })
+  const approvals = useMemo(() => approvalsQuery.data?.items ?? [], [approvalsQuery.data])
+
+  useEffect(() => {
+    if (previousApprovalCount.current > approvals.length && previousApprovalCount.current > 0) {
+      const next = approvals[0]
+      if (next) {
+        document.getElementById(`approval-${next.id}`)?.focus()
+      } else {
+        headingRef.current?.focus()
+      }
+    }
+    previousApprovalCount.current = approvals.length
+  }, [approvals])
 
   if (!creatorId) {
     return <ErrorState error={new Error('Missing creator')} />
@@ -59,7 +76,6 @@ export function ApprovalsPage() {
     )
   }
 
-  const approvals = approvalsQuery.data?.items ?? []
   const creator = creatorQuery.data
 
   async function decide(
@@ -68,19 +84,38 @@ export function ApprovalsPage() {
     freeText: string,
   ) {
     if (!user) return
-    const result = await api.decideApproval(
-      user.csrf_token,
-      approval.id,
-      decision,
-      freeText.trim() || undefined,
-    )
-    setNotice(
-      `${approval.brand_name} is ${result.approval.status}. The conversation is ${result.conversation_status.replaceAll('_', ' ')}.`,
-    )
-    await queryClient.invalidateQueries({ queryKey: ['approvals', creatorId] })
-    await queryClient.invalidateQueries({ queryKey: ['conversation', approval.conversation_id] })
-    await queryClient.invalidateQueries({ queryKey: ['messages', approval.conversation_id] })
-    await queryClient.invalidateQueries({ queryKey: ['deal-sheet', approval.conversation_id] })
+    setNotice(null)
+    setDecisionError(null)
+    const previous = queryClient.getQueryData<ApprovalList>(approvalsKey)
+    if (previous) {
+      queryClient.setQueryData<ApprovalList>(approvalsKey, {
+        ...previous,
+        items: previous.items.filter((item) => item.id !== approval.id),
+      })
+    }
+
+    try {
+      const result = await api.decideApproval(
+        user.csrf_token,
+        approval.id,
+        decision,
+        freeText.trim() || undefined,
+      )
+      setNotice(
+        `${approval.brand_name} is ${result.approval.status}. The conversation is ${result.conversation_status.replaceAll('_', ' ')}.`,
+      )
+      await queryClient.invalidateQueries({ queryKey: ['approvals', creatorId] })
+      await queryClient.invalidateQueries({ queryKey: ['conversation', approval.conversation_id] })
+      await queryClient.invalidateQueries({ queryKey: ['messages', approval.conversation_id] })
+      await queryClient.invalidateQueries({ queryKey: ['deal-sheet', approval.conversation_id] })
+    } catch (caught) {
+      if (previous) {
+        queryClient.setQueryData<ApprovalList>(approvalsKey, previous)
+      }
+      setDecisionError(
+        caught instanceof Error ? caught.message : 'The decision could not be saved.',
+      )
+    }
   }
 
   return (
@@ -88,7 +123,13 @@ export function ApprovalsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-8">
         <div>
           <SectionLabel>Creator view</SectionLabel>
-          <h1 className="mt-4 font-display text-5xl tracking-tight">Decisions, not messages.</h1>
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="mt-4 font-display text-5xl tracking-tight focus:outline-none"
+          >
+            Decisions, not messages.
+          </h1>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
             {creator?.display_name ?? 'The creator'} only sees the moments that need a decision.
             Every card names the rule that stopped the agent.
@@ -100,6 +141,7 @@ export function ApprovalsPage() {
       </header>
 
       {notice ? <Notice tone="ok">{notice}</Notice> : null}
+      {decisionError ? <Notice tone="warn">{decisionError}</Notice> : null}
 
       {approvals.length ? (
         <div className="space-y-5">
@@ -156,7 +198,11 @@ function ApprovalCard({
   }
 
   return (
-    <article className="border border-line bg-surface p-6">
+    <article
+      id={`approval-${approval.id}`}
+      tabIndex={-1}
+      className="border border-line bg-surface p-6 focus:outline-none"
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">

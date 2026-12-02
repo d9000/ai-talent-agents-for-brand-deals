@@ -117,6 +117,8 @@ async def list_inbox(
     items: list[ConversationSummary] = []
     for conversation in conversations:
         brand = await conversation_queries.get_brand(session, conversation.brand_id)
+        last_message = await conversation_queries.get_last_message(session, conversation.id)
+        preview = last_message.body.strip().replace("\n", " ") if last_message is not None else None
         items.append(
             ConversationSummary(
                 conversation_id=conversation.id,
@@ -127,6 +129,8 @@ async def list_inbox(
                 priority_score=float(conversation.priority_score),
                 needs_attention=conversation.needs_attention,
                 last_message_at=conversation.last_message_at,
+                last_message_preview=preview[:160] if preview else None,
+                last_message_author=last_message.author if last_message is not None else None,
             )
         )
     next_cursor = encode_cursor(offset + limit) if len(conversations) == limit else None

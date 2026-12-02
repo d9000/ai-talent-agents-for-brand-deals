@@ -11,6 +11,7 @@ from app.agent.worker import run_agent_turn
 from app.config import Settings
 from app.db.models import AgentRun, Approval, Message
 from app.db.session import session_factory
+from app.lib.event_bus import event_bus
 from app.queries import conversation_queries, creator_queries
 from app.workflows import conversation_workflows
 
@@ -40,8 +41,26 @@ class FakeGateway:
 
     async def stream(self, request: ModelRequest):
         result = await self.complete(request)
-        yield ModelChunk(text=result.text)
-        yield ModelChunk(done=True)
+        midpoint = len(result.text) // 2
+        yield ModelChunk(
+            text=result.text[:midpoint],
+            provider=result.provider,
+            model=result.model,
+        )
+        yield ModelChunk(
+            text=result.text[midpoint:],
+            provider=result.provider,
+            model=result.model,
+        )
+        yield ModelChunk(
+            done=True,
+            provider=result.provider,
+            model=result.model,
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens,
+            cost_usd=result.cost_usd,
+            latency_ms=result.latency_ms,
+        )
 
 
 class FailingGateway:
@@ -80,8 +99,12 @@ async def test_worker_persists_below_floor_approval_and_agent_message() -> None:
             "payment_terms_days": 30,
         }
     )
+    queue, _ = event_bus.subscribe(start.conversation_id)
 
     await run_agent_turn(start.conversation_id, start.agent_run_id, gateway=gateway)
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
 
     async with session_factory() as session:
         conversation = await conversation_queries.get_conversation(session, start.conversation_id)
@@ -109,6 +132,16 @@ async def test_worker_persists_below_floor_approval_and_agent_message() -> None:
     agent_message = next(message for message in messages if message.author == "agent")
     assert agent_message.provider == "openai"
     assert agent_message.model == "fake-model"
+    delta_events = [event for event in events if event["event"] == "message.delta"]
+    assert "".join(event["data"]["delta"] for event in delta_events) == "Here is my reply."
+    started = [event for event in events if event["event"] == "message.started"]
+    assert len(started) == 1
+    assert started[0]["data"]["message_id"] == str(agent_message.id)
+    assert all(event["data"]["message_id"] == str(agent_message.id) for event in delta_events)
+    completed = next(event for event in events if event["event"] == "message.completed")
+    assert completed["data"]["message_id"] == str(agent_message.id)
+    _, history = event_bus.subscribe(start.conversation_id)
+    assert all(event["event"] not in {"message.started", "message.delta"} for event in history)
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,7 @@
 
 ---
 
-**Implementation status:** login, the app shell, brand desk, inbox, conversation and deal-sheet views, approvals, creator settings, and closed deals are implemented. SSE currently carries the conversation status and heartbeat; agent deltas arrive with the provider worker.
+**Implementation status:** login, the app shell, brand desk, inbox, conversation and deal-sheet views, approvals, creator settings, and closed deals are implemented. SSE delivers message start, token deltas, completion, conversation, deal-sheet, approval, and error events with reconnect refetches.
 
 ## 6.1 UX principles
 

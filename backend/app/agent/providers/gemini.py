@@ -1,3 +1,4 @@
+import json
 import time
 from collections.abc import AsyncIterator
 from decimal import ROUND_HALF_UP, Decimal
@@ -106,9 +107,82 @@ class GeminiGateway(ModelGateway):
         )
 
     async def stream(self, request: ModelRequest) -> AsyncIterator[ModelChunk]:
-        result = await self.complete(request)
-        yield ModelChunk(text=result.text)
-        yield ModelChunk(done=True)
+        system, conversation = _split_messages(request)
+        payload: dict[str, Any] = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [{"text": conversation}],
+                }
+            ],
+            "generationConfig": {"maxOutputTokens": request.max_output_tokens},
+        }
+        if system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+
+        started = time.perf_counter()
+        ttft_ms = 0
+        usage: dict[str, Any] = {}
+        try:
+            async with (
+                httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client,
+                client.stream(
+                    "POST",
+                    f"{self._base_url}/models/{self._model}:streamGenerateContent",
+                    params={"alt": "sse"},
+                    headers={
+                        "x-goog-api-key": self._api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                ) as response,
+            ):
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise ProviderError(
+                        self.provider,
+                        _error_message(response),
+                        status_code=response.status_code,
+                        retryable=response.status_code in RETRYABLE_STATUSES,
+                    )
+
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        data = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    usage = data.get("usageMetadata") or usage
+                    text = _output_text(data)
+                    if text:
+                        if ttft_ms == 0:
+                            ttft_ms = int((time.perf_counter() - started) * 1000)
+                        yield ModelChunk(
+                            text=text,
+                            provider=self.provider,
+                            model=self._model,
+                        )
+        except (httpx.TimeoutException, httpx.RequestError) as exc:
+            raise ProviderError(
+                self.provider,
+                f"Gemini request failed: {type(exc).__name__}",
+                retryable=True,
+            ) from exc
+
+        yield _usage_chunk(
+            provider=self.provider,
+            model=self._model,
+            usage=usage,
+            input_price=self._input_price,
+            cached_input_price=self._cached_input_price,
+            output_price=self._output_price,
+            ttft_ms=ttft_ms,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
 
 
 def _split_messages(request: ModelRequest) -> tuple[str, str]:
@@ -146,6 +220,43 @@ def _error_message(response: httpx.Response) -> str:
         if isinstance(message, str):
             return message
     return f"Gemini returned HTTP {response.status_code}"
+
+
+def _usage_chunk(
+    *,
+    provider: str,
+    model: str,
+    usage: dict[str, Any],
+    input_price: Decimal,
+    cached_input_price: Decimal,
+    output_price: Decimal,
+    ttft_ms: int,
+    latency_ms: int,
+) -> ModelChunk:
+    prompt_tokens = int(usage.get("promptTokenCount") or 0)
+    cached_tokens = int(usage.get("cachedContentTokenCount") or 0)
+    completion_tokens = int(usage.get("candidatesTokenCount") or 0) + int(
+        usage.get("thoughtsTokenCount") or 0
+    )
+    return ModelChunk(
+        done=True,
+        provider=provider,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        cached_input_tokens=cached_tokens,
+        completion_tokens=completion_tokens,
+        reasoning_tokens=int(usage.get("thoughtsTokenCount") or 0),
+        cost_usd=_cost(
+            prompt_tokens=prompt_tokens,
+            cached_tokens=cached_tokens,
+            completion_tokens=completion_tokens,
+            input_price=input_price,
+            cached_input_price=cached_input_price,
+            output_price=output_price,
+        ),
+        ttft_ms=ttft_ms,
+        latency_ms=latency_ms,
+    )
 
 
 def _cost(

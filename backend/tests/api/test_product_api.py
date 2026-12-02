@@ -188,6 +188,16 @@ async def test_approval_and_agreement_endpoints(app) -> None:
         )
         creator_csrf = acting.json()["csrf_token"]
 
+        inbox = await client.get(
+            f"/api/v1/creators/{creator_id}/conversations?filter=all&limit=100"
+        )
+        assert inbox.status_code == 200
+        summary = next(
+            item for item in inbox.json()["items"] if item["conversation_id"] == conversation_id
+        )
+        assert summary["last_message_preview"] == "We can offer $900 for a reel."
+        assert summary["last_message_author"] == "brand"
+
         invalid_status = await client.get(f"/api/v1/creators/{creator_id}/approvals?status=nope")
         assert invalid_status.status_code == 400
 

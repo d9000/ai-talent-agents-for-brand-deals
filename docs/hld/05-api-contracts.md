@@ -4,7 +4,7 @@
 
 ---
 
-**Implementation status:** authentication, creators, conversations, messages, deal-sheet reads, approvals, agreements, `Idempotency-Key` replay, and the background agent worker are implemented. SSE emits status, completion, deal-sheet, approval, and error events; token-level deltas remain a later optimization.
+**Implementation status:** authentication, creators, conversations, messages, deal-sheet reads, approvals, agreements, `Idempotency-Key` replay, and the background agent worker are implemented. SSE emits start, token-delta, completion, deal-sheet, approval, status, and error events. Deltas are ephemeral and completion events are authoritative.
 
 ## 5.1 Conventions
 
@@ -155,7 +155,9 @@ GET /api/v1/creators/{creator_id}/conversations?filter=inbox&limit=50&cursor=...
       "currency": "USD",
       "priority_score": 92.5,
       "needs_attention": true,
-      "last_message_at": "2026-12-01T15:00:00Z"
+      "last_message_at": "2026-12-01T15:00:00Z",
+      "last_message_preview": "We can offer $1,600 for the Reel plus usage.",
+      "last_message_author": "brand"
     }
   ],
   "next_cursor": null

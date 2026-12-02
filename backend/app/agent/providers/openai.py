@@ -1,3 +1,4 @@
+import json
 import time
 from collections.abc import AsyncIterator
 from decimal import ROUND_HALF_UP, Decimal
@@ -105,9 +106,125 @@ class OpenAIGateway(ModelGateway):
         )
 
     async def stream(self, request: ModelRequest) -> AsyncIterator[ModelChunk]:
-        result = await self.complete(request)
-        yield ModelChunk(text=result.text)
-        yield ModelChunk(done=True)
+        system, conversation = _split_messages(request)
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "input": conversation,
+            "max_output_tokens": request.max_output_tokens,
+            "stream": True,
+        }
+        if system:
+            payload["instructions"] = system
+        if request.effort:
+            payload["reasoning"] = {"effort": request.effort}
+
+        started = time.perf_counter()
+        ttft_ms = 0
+        emitted_text = False
+        completed = False
+        try:
+            async with (
+                httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client,
+                client.stream(
+                    "POST",
+                    f"{self._base_url}/responses",
+                    headers={
+                        "Authorization": f"Bearer {self._api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                ) as response,
+            ):
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise ProviderError(
+                        self.provider,
+                        _error_message(response),
+                        status_code=response.status_code,
+                        retryable=response.status_code in RETRYABLE_STATUSES,
+                    )
+
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        data = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    event_type = data.get("type")
+                    if event_type in {
+                        "response.output_text.delta",
+                        "response.content_part.delta",
+                    }:
+                        delta = data.get("delta")
+                        if isinstance(delta, str) and delta:
+                            if ttft_ms == 0:
+                                ttft_ms = int((time.perf_counter() - started) * 1000)
+                            emitted_text = True
+                            yield ModelChunk(
+                                text=delta,
+                                provider=self.provider,
+                                model=self._model,
+                            )
+                    elif event_type == "response.completed":
+                        response_payload = data.get("response") or {}
+                        if not emitted_text:
+                            text = _output_text(response_payload)
+                            if text:
+                                if ttft_ms == 0:
+                                    ttft_ms = int((time.perf_counter() - started) * 1000)
+                                emitted_text = True
+                                yield ModelChunk(
+                                    text=text,
+                                    provider=self.provider,
+                                    model=self._model,
+                                )
+                        usage = response_payload.get("usage") or {}
+                        input_details = usage.get("input_tokens_details") or {}
+                        output_details = usage.get("output_tokens_details") or {}
+                        prompt_tokens = int(usage.get("input_tokens") or 0)
+                        cached_tokens = int(input_details.get("cached_tokens") or 0)
+                        completion_tokens = int(usage.get("output_tokens") or 0)
+                        reasoning_tokens = int(output_details.get("reasoning_tokens") or 0)
+                        latency_ms = int((time.perf_counter() - started) * 1000)
+                        completed = True
+                        yield ModelChunk(
+                            done=True,
+                            provider=self.provider,
+                            model=self._model,
+                            prompt_tokens=prompt_tokens,
+                            cached_input_tokens=cached_tokens,
+                            completion_tokens=completion_tokens,
+                            reasoning_tokens=reasoning_tokens,
+                            cost_usd=_cost(
+                                prompt_tokens=prompt_tokens,
+                                cached_tokens=cached_tokens,
+                                completion_tokens=completion_tokens,
+                                input_price=self._input_price,
+                                cached_input_price=self._cached_input_price,
+                                output_price=self._output_price,
+                            ),
+                            ttft_ms=ttft_ms,
+                            latency_ms=latency_ms,
+                        )
+        except (httpx.TimeoutException, httpx.RequestError) as exc:
+            raise ProviderError(
+                self.provider,
+                f"OpenAI request failed: {type(exc).__name__}",
+                retryable=True,
+            ) from exc
+
+        if not completed:
+            yield ModelChunk(
+                done=True,
+                provider=self.provider,
+                model=self._model,
+                ttft_ms=ttft_ms,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
 
 
 def _split_messages(request: ModelRequest) -> tuple[str, str]:

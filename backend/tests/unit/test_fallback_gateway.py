@@ -131,3 +131,45 @@ async def test_fallback_gateway_does_not_fallback_on_invalid_request() -> None:
 
     with pytest.raises(ProviderError, match="bad request"):
         await gateway.complete(ModelRequest(messages=[]))
+
+
+@pytest.mark.asyncio
+async def test_fallback_gateway_streams_fallback_before_first_token() -> None:
+    gateway = FallbackGateway(
+        FakeProvider(
+            error=ProviderError("primary", "rate limited", status_code=429, retryable=True)
+        ),
+        FakeProvider(text="fallback stream"),
+        primary_retries=0,
+    )
+
+    chunks = [chunk async for chunk in gateway.stream(ModelRequest(messages=[]))]
+
+    assert chunks[0].text == "fallback stream"
+    assert chunks[-1].done is True
+    assert chunks[-1].fallback_used is True
+    assert "rate limited" in (chunks[-1].fallback_reason or "")
+
+
+@pytest.mark.asyncio
+async def test_fallback_gateway_does_not_splice_after_partial_stream() -> None:
+    class PartialProvider:
+        async def complete(self, request: ModelRequest) -> ModelResult:
+            raise AssertionError("complete should not be called")
+
+        async def stream(self, request: ModelRequest):
+            yield ModelChunk(text="partial")
+            raise ProviderError("primary", "mid-stream failure", status_code=503, retryable=True)
+
+    gateway = FallbackGateway(
+        PartialProvider(),
+        FakeProvider(text="fallback stream"),
+        primary_retries=1,
+    )
+    chunks = []
+
+    with pytest.raises(ProviderError, match="mid-stream failure"):
+        async for chunk in gateway.stream(ModelRequest(messages=[])):
+            chunks.append(chunk)
+
+    assert [chunk.text for chunk in chunks] == ["partial"]

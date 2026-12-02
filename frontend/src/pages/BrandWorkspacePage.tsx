@@ -300,7 +300,10 @@ function RecentRow({
       >
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-ink">{item.brand_name}</p>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 truncate text-xs text-muted">
+            {item.last_message_preview ?? 'No messages yet'}
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
             {creator?.display_name ?? 'Creator'} · {formatRelativeTime(item.last_message_at)}
           </p>
         </div>

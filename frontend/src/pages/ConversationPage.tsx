@@ -27,8 +27,13 @@ export function ConversationPage() {
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [agentError, setAgentError] = useState<string | null>(null)
+  const [streamingText, setStreamingText] = useState('')
   const [queued, setQueued] = useState(false)
   const transcriptRef = useRef<HTMLDivElement | null>(null)
+  const composerRef = useRef<HTMLTextAreaElement | null>(null)
+  const sentThisSessionRef = useRef(false)
+  const streamBufferRef = useRef('')
+  const streamFlushTimerRef = useRef<number | null>(null)
 
   const conversationQuery = useQuery({
     queryKey: ['conversation', conversationId],
@@ -62,7 +67,8 @@ export function ConversationPage() {
   const agreement =
     agreementsQuery.data?.items.find((item) => item.conversation_id === conversationId) ?? null
   const lastMessage = messages[messages.length - 1]
-  const awaitingReply = !agentError && (lastMessage?.author === 'brand' || queued)
+  const agentBusy = queued
+  const awaitingAgent = lastMessage?.author === 'brand' && !agentError
 
   useEffect(() => {
     if (!conversationId) return
@@ -72,8 +78,44 @@ export function ConversationPage() {
       void queryClient.invalidateQueries({ queryKey: ['messages', conversationId] })
       void queryClient.invalidateQueries({ queryKey: ['deal-sheet', conversationId] })
     }
+    const clearStream = () => {
+      streamBufferRef.current = ''
+      if (streamFlushTimerRef.current !== null) {
+        window.clearTimeout(streamFlushTimerRef.current)
+        streamFlushTimerRef.current = null
+      }
+      setStreamingText('')
+    }
+    const flushStream = () => {
+      streamFlushTimerRef.current = null
+      if (streamBufferRef.current) {
+        setStreamingText(streamBufferRef.current)
+      }
+    }
+    const onOpen = () => {
+      clearStream()
+      invalidate()
+    }
+    const onDelta = (event: Event) => {
+      if (!(event instanceof MessageEvent) || !event.data) return
+      try {
+        const data = JSON.parse(event.data) as { delta?: string }
+        if (typeof data.delta === 'string' && data.delta) {
+          setQueued(true)
+          setAgentError(null)
+          streamBufferRef.current += data.delta
+          if (streamFlushTimerRef.current === null) {
+            streamFlushTimerRef.current = window.setTimeout(flushStream, 60)
+          }
+        }
+      } catch {
+        // Ignore malformed stream events; completion will refetch the persisted message.
+      }
+    }
     const onCompleted = () => {
       setQueued(false)
+      setAgentError(null)
+      clearStream()
       invalidate()
     }
     const onApproval = () => {
@@ -86,16 +128,24 @@ export function ConversationPage() {
         const data = JSON.parse(event.data) as { detail?: string }
         setAgentError(data.detail ?? 'The agent could not finish this turn.')
         setQueued(false)
+        clearStream()
       } catch {
         setAgentError('The agent could not finish this turn.')
+        setQueued(false)
+        clearStream()
       }
     }
+    source.addEventListener('open', onOpen)
+    source.addEventListener('message.delta', onDelta)
     source.addEventListener('conversation.updated', invalidate)
     source.addEventListener('message.completed', onCompleted)
     source.addEventListener('deal_sheet.updated', invalidate)
     source.addEventListener('approval.requested', onApproval)
     source.addEventListener('error', onError)
-    return () => source.close()
+    return () => {
+      clearStream()
+      source.close()
+    }
   }, [conversationId, creatorId, queryClient])
 
   useEffect(() => {
@@ -108,8 +158,17 @@ export function ConversationPage() {
     if (lastMessage?.author === 'agent') {
       setQueued(false)
       setAgentError(null)
+      setStreamingText('')
+      streamBufferRef.current = ''
     }
   }, [lastMessage])
+
+  useEffect(() => {
+    if (!queued && !agentError && sentThisSessionRef.current) {
+      sentThisSessionRef.current = false
+      composerRef.current?.focus()
+    }
+  }, [agentError, queued])
 
   if (!conversationId || !creatorId) {
     return <ErrorState error={new Error('Missing conversation')} />
@@ -147,14 +206,23 @@ export function ConversationPage() {
     setSending(true)
     setSendError(null)
     setAgentError(null)
+    setStreamingText('')
+    streamBufferRef.current = ''
+    if (streamFlushTimerRef.current !== null) {
+      window.clearTimeout(streamFlushTimerRef.current)
+      streamFlushTimerRef.current = null
+    }
     try {
       await api.sendMessage(user.csrf_token, conversationId, body.trim())
       setBody('')
       setQueued(true)
+      sentThisSessionRef.current = true
       await queryClient.invalidateQueries({ queryKey: ['messages', conversationId] })
       await queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
       await queryClient.invalidateQueries({ queryKey: ['deal-sheet', conversationId] })
     } catch (caught) {
+      setQueued(false)
+      setStreamingText('')
       setSendError(caught instanceof Error ? caught.message : 'The message could not be sent.')
     } finally {
       setSending(false)
@@ -200,8 +268,10 @@ export function ConversationPage() {
         <section className="border border-line bg-surface" aria-label="Conversation">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
             <SectionLabel>Conversation</SectionLabel>
-            {awaitingReply ? (
-              <span className="text-xs font-semibold text-accent">Agent review queued</span>
+            {agentBusy ? (
+              <span className="text-xs font-semibold text-accent">Agent is drafting</span>
+            ) : awaitingAgent ? (
+              <span className="text-xs font-semibold text-accent">Awaiting agent reply</span>
             ) : (
               <span className="text-xs text-muted">Latest reply is in</span>
             )}
@@ -222,15 +292,27 @@ export function ConversationPage() {
                 body="The first inbound message will appear here."
               />
             )}
-            {agentError ? <Notice tone="warn">{agentError}</Notice> : null}
-            {queued ? (
-              <div className="flex items-center gap-2 py-2 text-xs text-muted">
-                <span
-                  className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
-                  aria-hidden="true"
-                />
-                The latest message is queued for the agent.
+            {agentError ? (
+              <div className="space-y-3">
+                <Notice tone="warn">{agentError}</Notice>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setAgentError(null)
+                    void queryClient.invalidateQueries({
+                      queryKey: ['conversation', conversationId],
+                    })
+                    void queryClient.invalidateQueries({ queryKey: ['messages', conversationId] })
+                    void queryClient.invalidateQueries({ queryKey: ['deal-sheet', conversationId] })
+                  }}
+                >
+                  Recheck thread
+                </Button>
               </div>
+            ) : null}
+            {streamingText ? <StreamingMessage text={streamingText} /> : null}
+            {agentBusy && !streamingText ? (
+              <ThinkingIndicator speaker={creatorQuery.data?.display_name ?? 'the creator'} />
             ) : null}
           </div>
 
@@ -244,12 +326,14 @@ export function ConversationPage() {
                   Reply as the brand
                 </label>
                 <Textarea
+                  ref={composerRef}
                   id="composer"
                   value={body}
                   onChange={(event) => setBody(event.target.value)}
                   placeholder="Counter, change the terms, accept, or walk away…"
                   maxLength={4000}
-                  disabled={sending}
+                  disabled={sending || agentBusy}
+                  aria-busy={agentBusy}
                 />
                 {sendError ? (
                   <p className="text-sm leading-6 text-warn" role="alert">
@@ -257,8 +341,12 @@ export function ConversationPage() {
                   </p>
                 ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-muted">The agent replies in the creator's voice.</p>
-                  <Button type="submit" disabled={sending || !body.trim()}>
+                  <p className="text-xs text-muted">
+                    {agentBusy
+                      ? 'The composer unlocks when the agent finishes this turn.'
+                      : "The agent replies in the creator's voice."}
+                  </p>
+                  <Button type="submit" disabled={sending || agentBusy || !body.trim()}>
                     {sending ? 'Sending…' : 'Send message'}
                   </Button>
                 </div>
@@ -287,6 +375,38 @@ export function ConversationPage() {
           creatorId={creatorId}
         />
       </div>
+    </div>
+  )
+}
+
+function StreamingMessage({ text }: { text: string }) {
+  return (
+    <article className="flex flex-col items-end gap-1" aria-label="Agent reply streaming">
+      <div className="flex items-baseline gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+        <span>Agent</span>
+        <span>Streaming</span>
+      </div>
+      <div className="max-w-[85%] whitespace-pre-wrap border border-accent/30 bg-accent-soft px-4 py-3 text-sm leading-6 text-ink">
+        {text}
+        <span className="ml-1 inline-block h-4 w-0.5 animate-pulse bg-accent align-middle" />
+      </div>
+    </article>
+  )
+}
+
+function ThinkingIndicator({ speaker }: { speaker: string }) {
+  return (
+    <div
+      className="flex items-center gap-3 border border-line bg-paper px-4 py-3 text-sm text-muted"
+      role="status"
+      aria-live="polite"
+    >
+      <span className="flex items-end gap-1" aria-hidden="true">
+        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-accent [animation-delay:-0.2s]" />
+        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-accent [animation-delay:-0.1s]" />
+        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-accent" />
+      </span>
+      <span>Drafting as {speaker}…</span>
     </div>
   )
 }

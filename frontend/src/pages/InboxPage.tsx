@@ -230,11 +230,11 @@ function InboxRow({ item, creatorId }: { item: ConversationSummary; creatorId: s
               </span>
             ) : null}
           </div>
+          <p className="mt-1 truncate text-sm text-muted">
+            {item.last_message_preview ?? 'No messages yet'}
+          </p>
           <p className="mt-1 text-xs text-muted">
-            Last message {formatRelativeTime(item.last_message_at)} ·{' '}
-            {item.current_offer
-              ? `Offer ${formatMoney(item.current_offer, item.currency)}`
-              : 'No offer yet'}
+            {formatRelativeTime(item.last_message_at)} · {waitingLabel(item.last_message_author)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-4 sm:justify-end">
@@ -246,6 +246,13 @@ function InboxRow({ item, creatorId }: { item: ConversationSummary; creatorId: s
       </Link>
     </li>
   )
+}
+
+function waitingLabel(author: string | null): string {
+  if (author === 'brand') return 'Agent replying'
+  if (author === 'agent') return 'Waiting on brand'
+  if (author === 'creator') return 'Creator replied'
+  return 'No reply yet'
 }
 
 function emptyTitle(tab: Tab): string {

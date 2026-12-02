@@ -46,7 +46,7 @@ Base path: `/api/v1`.
 - `POST /auth/login` sets the session cookie and returns the CSRF token.
 - Mutations require `X-CSRF-Token` from login or `GET /auth/me`.
 - Implemented: auth and role switching, creators, rate cards/rules/voice, conversations and messages, deal-sheet reads, approvals and decisions, agreements, and the SSE heartbeat.
-- Agent runs execute in a background worker through the provider gateway; set both API keys for live replies. SSE delivers completion, deal-sheet, approval, and error events (token deltas are a later optimization). Without keys the agent publishes a model-unavailable error.
+- Agent runs execute in a background worker through the provider gateway; set both API keys for live replies. SSE streams token deltas, message completion, deal-sheet, approval, and error events. Without keys the agent publishes a model-unavailable error.
 
 ## Health and metadata
 

@@ -62,6 +62,47 @@ class FallbackGateway(ModelGateway):
         )
 
     async def stream(self, request: ModelRequest) -> AsyncIterator[ModelChunk]:
-        result = await self.complete(request)
-        yield ModelChunk(text=result.text)
-        yield ModelChunk(done=True)
+        primary_error: ProviderError | None = None
+        emitted = False
+        for attempt in range(self._primary_retries + 1):
+            try:
+                async for chunk in self._primary.stream(request):
+                    emitted = True
+                    yield chunk
+                return
+            except ProviderError as exc:
+                primary_error = exc
+                logger.warning(
+                    "llm_primary_stream_failed",
+                    attempt=attempt,
+                    provider=exc.provider,
+                    status_code=exc.status_code,
+                    retryable=exc.retryable,
+                    emitted=emitted,
+                    error_class=type(exc).__name__,
+                )
+                if emitted or not exc.retryable:
+                    raise
+                if attempt < self._primary_retries:
+                    await asyncio.sleep(0.25 + 0.5 * attempt)
+
+        if primary_error is None:
+            raise RuntimeError("Primary gateway failed without an error")
+
+        try:
+            async for chunk in self._fallback.stream(request):
+                if chunk.done:
+                    yield replace(
+                        chunk,
+                        fallback_used=True,
+                        fallback_reason=f"{primary_error.provider}: {primary_error}",
+                    )
+                else:
+                    yield chunk
+        except ProviderError:
+            logger.exception(
+                "llm_fallback_stream_failed",
+                primary_provider=primary_error.provider,
+                primary_status=primary_error.status_code,
+            )
+            raise
