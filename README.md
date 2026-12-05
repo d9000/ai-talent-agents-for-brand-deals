@@ -11,7 +11,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open <http://localhost:8000>. The app starts with empty model keys; fill `OPENAI_API_KEY` and `GEMINI_API_KEY` when the gateway is implemented.
+Open <http://localhost:8000>. Fill `OPENAI_API_KEY` and `GEMINI_API_KEY` in `.env` before starting if you want live agent replies.
 
 Postgres is exposed on `localhost:5433` to avoid colliding with a local Postgres on 5432; `.env.example` uses that port.
 
@@ -108,7 +108,17 @@ npm run format:check
 npm run build
 ```
 
-## Railway deployment
+## Deployment
+
+Live demo: <https://web-production-b2b35b41.up.railway.app> · login `demo` / `change-me`.
+
+The Railway service runs the single-origin Docker image with Railway Postgres. The current deployment uses OpenAI GPT-6.2 Sol as primary and a temporary **Gemini 3.5 Flash-Lite** fallback because the account's OpenAI balance and Gemini 4 Hydrogen capacity are unavailable. Migrations and seed run from the container entrypoint.
+
+### GitHub status
+
+The Railway service is deployed from the current local commit via the Railway CLI. Railway does not yet have access to the GitHub repository, so pushes do not auto-deploy. To enable deployment after CI, install the Railway GitHub App for `d9000/ai-talent-agents-for-brand-deals` and connect the `web` service source.
+
+### Manual Railway deployment
 
 `railway.json` builds the single-origin Docker image and checks `/readyz`. Create one web service from this repository and one PostgreSQL service, then set:
 
@@ -137,4 +147,4 @@ Enable Railway's **Wait for CI** setting on the service so it deploys only after
 | Idempotency-key replay | Done |
 | Security controls (sessions, CSRF, headers, limits, audit logs) | Done |
 | Approval decision resumes the agent from persisted state | Done |
-| Deployment URL | Pending |
+| Deployment URL | https://web-production-b2b35b41.up.railway.app |
