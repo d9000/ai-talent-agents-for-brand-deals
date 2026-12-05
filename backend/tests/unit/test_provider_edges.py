@@ -187,3 +187,32 @@ async def test_gemini_stream_yields_deltas_and_usage() -> None:
     assert chunks[-1].prompt_tokens == 10
     assert chunks[-1].completion_tokens == 4
     assert chunks[-1].cost_usd == Decimal("0.000060")
+
+
+@pytest.mark.asyncio
+async def test_openai_stream_error_event_raises_fallbackable_error() -> None:
+    events = [
+        {"type": "response.created"},
+        {
+            "type": "error",
+            "error": {
+                "message": "You have no credits remaining.",
+                "type": "insufficient_quota",
+                "code": "credit_balance_exhausted",
+            },
+        },
+    ]
+    gateway = _openai(
+        lambda request: httpx.Response(
+            200,
+            content="\n\n".join(f"data: {json.dumps(event)}" for event in events) + "\n\n",
+            headers={"content-type": "text/event-stream"},
+        )
+    )
+
+    with pytest.raises(ProviderError) as caught:
+        [chunk async for chunk in gateway.stream(_request())]
+
+    assert caught.value.status_code == 402
+    assert caught.value.should_fallback is True
+    assert "no credits" in str(caught.value)

@@ -112,6 +112,10 @@ export function ConversationPage() {
         // Ignore malformed stream events; completion will refetch the persisted message.
       }
     }
+    const onReset = () => {
+      clearStream()
+      setQueued(true)
+    }
     const onCompleted = () => {
       setQueued(false)
       setAgentError(null)
@@ -138,6 +142,7 @@ export function ConversationPage() {
     source.addEventListener('open', onOpen)
     source.addEventListener('message.delta', onDelta)
     source.addEventListener('conversation.updated', invalidate)
+    source.addEventListener('message.reset', onReset)
     source.addEventListener('message.completed', onCompleted)
     source.addEventListener('deal_sheet.updated', invalidate)
     source.addEventListener('approval.requested', onApproval)

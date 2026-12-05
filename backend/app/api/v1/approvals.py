@@ -1,9 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, BackgroundTasks, Header
 
-from app.api.deps import CsrfDep, PrincipalDep, SessionDep
+from app.api.deps import CsrfDep, PrincipalDep, SessionDep, SettingsDep
 from app.controllers import approval_controller
 from app.schemas.approval import (
     AgreementListResponse,
@@ -58,6 +58,8 @@ async def decide_approval(
     principal: PrincipalDep,
     _csrf: CsrfDep,
     session: SessionDep,
+    settings: SettingsDep,
+    background_tasks: BackgroundTasks,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ApprovalDecisionResponse:
     return await approval_controller.decide(
@@ -65,6 +67,8 @@ async def decide_approval(
         payload,
         principal,
         session,
+        settings,
+        background_tasks,
         idempotency_key,
     )
 

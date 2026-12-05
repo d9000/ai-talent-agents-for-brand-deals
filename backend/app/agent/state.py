@@ -23,6 +23,7 @@ class AgentState(TypedDict, total=False):
     brand_id: UUID
     inbound_message_id: UUID
     inbound_body: str
+    resume_decision: str | None
 
     intent: Intent
     qualification: Qualification

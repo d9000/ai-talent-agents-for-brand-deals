@@ -8,6 +8,7 @@ from app.db.models import (
     AgentRun,
     Agreement,
     Approval,
+    ApprovalDecision,
     Brand,
     Conversation,
     DealLineItem,
@@ -140,6 +141,18 @@ async def get_latest_approval(
         select(Approval)
         .where(Approval.conversation_id == conversation_id)
         .order_by(Approval.created_at.desc())
+        .limit(1)
+    )
+
+
+async def get_approval_decision(
+    session: AsyncSession,
+    approval_id: UUID,
+) -> ApprovalDecision | None:
+    return await session.scalar(
+        select(ApprovalDecision)
+        .where(ApprovalDecision.approval_id == approval_id)
+        .order_by(ApprovalDecision.created_at.desc())
         .limit(1)
     )
 

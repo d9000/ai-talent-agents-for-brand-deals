@@ -232,3 +232,51 @@ async def test_worker_marks_run_failed_on_provider_error() -> None:
     assert run is not None
     assert run.status == "failed"
     assert run.error_code == "MODEL_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_worker_publishes_reset_when_fallback_restarts_partial_stream() -> None:
+    start = await _start(body="We can offer $1,200 for a reel with 30 days usage.")
+
+    class ResettingGateway(FakeGateway):
+        async def stream(self, request: ModelRequest):
+            system = request.messages[0].content
+            if "extract structured deal terms" in system:
+                yield ModelChunk(
+                    text=json.dumps(self.extraction), provider="openai", model="fake-model"
+                )
+                yield ModelChunk(done=True, provider="openai", model="fake-model")
+                return
+            yield ModelChunk(text="partial draft", provider="openai", model="fake-model")
+            yield ModelChunk(reset=True, provider="openai")
+            yield ModelChunk(text="retried draft", provider="openai", model="fake-model")
+            yield ModelChunk(
+                done=True,
+                provider="openai",
+                model="fake-model",
+                prompt_tokens=10,
+                completion_tokens=5,
+                cost_usd=Decimal("0.0001"),
+            )
+
+    gateway = ResettingGateway(
+        {
+            "deliverables": [{"kind": "reel", "quantity": 1, "unit_price": "1200.00"}],
+            "usage_days": 30,
+        },
+        draft="retried draft",
+    )
+    queue, _ = event_bus.subscribe(start.conversation_id)
+
+    await run_agent_turn(start.conversation_id, start.agent_run_id, gateway=gateway)
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+
+    assert any(event["event"] == "message.reset" for event in events)
+    async with session_factory() as session:
+        messages = await conversation_queries.list_messages(
+            session, start.conversation_id, limit=20, offset=0
+        )
+    agent_messages = [message for message in messages if message.author == "agent"]
+    assert agent_messages[-1].body == "retried draft"

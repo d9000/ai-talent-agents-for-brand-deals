@@ -154,6 +154,9 @@ class OpenAIGateway(ModelGateway):
                         data = json.loads(raw)
                     except json.JSONDecodeError:
                         continue
+                    stream_error = _stream_error(data)
+                    if stream_error is not None:
+                        raise stream_error
                     event_type = data.get("type")
                     if event_type in {
                         "response.output_text.delta",
@@ -254,6 +257,32 @@ def _output_text(data: dict[str, Any]) -> str:
                 if isinstance(value, str):
                     parts.append(value)
     return "".join(parts)
+
+
+def _stream_error(data: dict[str, Any]) -> ProviderError | None:
+    error = data.get("error")
+    if not isinstance(error, dict):
+        response = data.get("response")
+        error = response.get("error") if isinstance(response, dict) else None
+    if not isinstance(error, dict):
+        return None
+
+    message = error.get("message")
+    if not isinstance(message, str):
+        message = "OpenAI stream failed"
+    code = str(error.get("code") or error.get("type") or "")
+    if code in {"insufficient_quota", "credit_balance_exhausted"}:
+        status_code = 402
+    elif "rate" in code.lower():
+        status_code = 429
+    else:
+        status_code = 400
+    return ProviderError(
+        "openai",
+        message,
+        status_code=status_code,
+        retryable=status_code in RETRYABLE_STATUSES,
+    )
 
 
 def _error_message(response: httpx.Response) -> str:

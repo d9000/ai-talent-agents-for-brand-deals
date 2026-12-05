@@ -175,7 +175,7 @@ export function Notice({
 }) {
   const tones = {
     neutral: 'border-line bg-surface text-muted',
-    accent: 'border-accent/40 bg-accent-soft text-accent',
+    accent: 'border-accent/40 bg-accent-soft text-accent-strong',
     ok: 'border-ok/30 bg-ok/10 text-ok',
     warn: 'border-warn/40 bg-paper text-warn',
   }

@@ -40,6 +40,7 @@ class ModelChunk:
     text: str | None = None
     tool_call: ToolCall | None = None
     done: bool = False
+    reset: bool = False
     provider: str | None = None
     model: str | None = None
     prompt_tokens: int = 0

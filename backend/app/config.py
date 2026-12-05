@@ -29,10 +29,10 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
 
     llm_primary_provider: str = "openai"
-    llm_primary_model: str = ""
+    llm_primary_model: str = "gpt-6.2-sol"
     llm_primary_effort: str = "high"
     llm_fallback_provider: str = "google"
-    llm_fallback_model: str = ""
+    llm_fallback_model: str = "gemini-4-hydrogen"
     llm_fallback_effort: str = "xhigh"
     llm_fallback_enabled: bool = True
     llm_temperature: float | None = None

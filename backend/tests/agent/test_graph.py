@@ -4,7 +4,7 @@ from uuid import UUID
 import pytest
 
 from app.agent.graph import run_agent
-from app.agent.llm_gateway import StubModelGateway
+from app.agent.llm_gateway import ModelChunk, ModelRequest, StubModelGateway
 from app.agent.state import AgentState
 from app.entities.agent import ApprovalSnapshot
 from app.entities.deal import DealTerms, DeliverableRequest
@@ -180,3 +180,36 @@ async def test_graph_closes_accepted_terms_with_matching_approval(
     assert result["close_decision"] is not None
     assert result["close_decision"].allowed is True
     assert result["close_decision"].requires_approval is True
+
+
+@pytest.mark.asyncio
+async def test_graph_resets_partial_draft_and_keeps_retry_text(
+    creator_context, conversation_context, deal_terms
+) -> None:
+    class ResettingGateway:
+        async def complete(self, request: ModelRequest):
+            raise AssertionError("unused")
+
+        async def stream(self, request: ModelRequest):
+            yield ModelChunk(text="partial ")
+            yield ModelChunk(reset=True)
+            yield ModelChunk(text="retried reply")
+            yield ModelChunk(done=True, provider="stub", model="stub")
+
+    resets = 0
+
+    def on_reset() -> None:
+        nonlocal resets
+        resets += 1
+
+    state = _state(
+        creator_context,
+        conversation_context,
+        deal_terms,
+        "We can offer $800 for a Reel and Stories.",
+    )
+
+    result = await run_agent(ResettingGateway(), state, on_reset=on_reset)
+
+    assert result["draft"] == "retried reply"
+    assert resets == 1

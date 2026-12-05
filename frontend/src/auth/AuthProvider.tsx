@@ -51,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         queryClient.setQueryData(['auth'], data)
         await queryClient.invalidateQueries({
           predicate: (query) => query.queryKey[0] !== 'auth',
+          refetchType: 'none',
         })
         return data
       },

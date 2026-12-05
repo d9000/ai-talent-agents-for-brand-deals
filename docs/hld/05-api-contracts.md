@@ -189,7 +189,7 @@ Idempotency-Key: 4d1e...
 }
 ```
 
-Response `200` returns the resolved approval and the conversation status. The agent resumes asynchronously and publishes events on the conversation stream.
+Response `200` returns the resolved approval and the conversation status. The decision creates a persisted creator message and agent run; the worker resumes asynchronously from Postgres and publishes events on the conversation stream.
 
 ## 5.6 SSE events
 
@@ -199,6 +199,7 @@ Response `200` returns the resolved approval and the conversation status. The ag
 |---|---|---|
 | `message.started` | `message_id`, `role` | Agent begins a reply |
 | `message.delta` | `message_id`, `delta` | Token chunk |
+| `message.reset` | `message_id` | Partial stream cleared before fallback retry |
 | `message.completed` | `message_id`, `body`, `provider`, `model`, `fallback_used` | After commit |
 | `deal_sheet.updated` | `conversation_id`, `version`, totals, `status` | After deal sheet commit |
 | `approval.requested` | `approval_id`, `reason_code`, `terms_hash` | Escalation created |

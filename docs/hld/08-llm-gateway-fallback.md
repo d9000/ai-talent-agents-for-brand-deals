@@ -4,7 +4,7 @@
 
 ---
 
-**Implementation status:** the OpenAI Responses and Gemini adapters, retry/fallback wrapper, background agent worker, conversation event bus, and idempotency replay are implemented. Live provider calls require the two API keys.
+**Implementation status:** the OpenAI Responses and Gemini adapters, jittered retry/fallback wrapper, first-token and total timeouts, per-process circuit breakers, partial-stream reset and fallback retry, background agent worker, conversation event bus, and idempotency replay are implemented. Fallback failures are reported as metadata-only Sentry events. Live provider calls require the two API keys; tool-calling parity remains a later slice.
 
 ## 8.1 Summary
 

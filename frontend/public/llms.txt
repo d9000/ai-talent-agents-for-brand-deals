@@ -1,0 +1,7 @@
+# AI Talent Agent
+
+> AI talent manager for brand deals. The demo has a brand desk, creator inbox, live deal sheets, approvals, and a creator settings console.
+
+- [Login](/login)
+- [Brand desk](/brand)
+- [API documentation](/docs)

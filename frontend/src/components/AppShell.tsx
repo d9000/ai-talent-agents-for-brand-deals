@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../auth/AuthProvider'
 import { api } from '../lib/api'
@@ -17,6 +17,8 @@ function navClass({ isActive }: { isActive: boolean }) {
 export function AppShell() {
   const { user, actingAs, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const mainRef = useRef<HTMLElement | null>(null)
   const creatorsQuery = useQuery({
     queryKey: ['creators'],
     queryFn: api.listCreators,
@@ -34,6 +36,10 @@ export function AppShell() {
       setSelectedCreatorId(creators[0].id)
     }
   }, [creators, selectedCreatorId, user?.acting_creator_id])
+
+  useEffect(() => {
+    mainRef.current?.focus()
+  }, [location.pathname])
 
   if (!user) {
     return null
@@ -69,6 +75,12 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-[3px] focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-paper"
+      >
+        Skip to content
+      </a>
       <header className="border-b border-line bg-paper">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3 sm:px-8">
           <Link
@@ -153,6 +165,8 @@ export function AppShell() {
 
             {user.acting_role === 'creator' ? (
               <select
+                id="acting-creator"
+                name="acting-creator"
                 aria-label="Acting creator"
                 value={selectedCreatorId}
                 onChange={(event) => switchRole('creator', event.target.value)}
@@ -179,7 +193,12 @@ export function AppShell() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1320px] px-5 py-8 sm:px-8 sm:py-10">
+      <main
+        id="main"
+        ref={mainRef}
+        tabIndex={-1}
+        className="mx-auto max-w-[1320px] px-5 py-8 focus:outline-none sm:px-8 sm:py-10"
+      >
         <Outlet />
       </main>
 

@@ -102,7 +102,7 @@ export function ApprovalsPage() {
         freeText.trim() || undefined,
       )
       setNotice(
-        `${approval.brand_name} is ${result.approval.status}. The conversation is ${result.conversation_status.replaceAll('_', ' ')}.`,
+        `${approval.brand_name} is ${result.approval.status}. The agent is resuming with this decision.`,
       )
       await queryClient.invalidateQueries({ queryKey: ['approvals', creatorId] })
       await queryClient.invalidateQueries({ queryKey: ['conversation', approval.conversation_id] })
@@ -123,11 +123,7 @@ export function ApprovalsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-8">
         <div>
           <SectionLabel>Creator view</SectionLabel>
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="mt-4 font-display text-5xl tracking-tight focus:outline-none"
-          >
+          <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-5xl tracking-tight">
             Decisions, not messages.
           </h1>
           <p className="mt-3 max-w-xl text-base leading-7 text-muted">
@@ -201,7 +197,7 @@ function ApprovalCard({
     <article
       id={`approval-${approval.id}`}
       tabIndex={-1}
-      className="border border-line bg-surface p-6 focus:outline-none"
+      className="border border-line bg-surface p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

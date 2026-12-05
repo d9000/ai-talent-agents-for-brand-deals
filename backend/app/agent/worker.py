@@ -106,13 +106,21 @@ async def run_agent_turn(
                 brand.name if brand is not None else "Brand",
                 conversation.current_offer_total is not None,
             )
-            terms = await extract_terms(
-                gateway,
-                inbound.body,
-                tuple(item.kind.value for item in rate_card.items.values()),
-            )
-            if terms is None:
+            resume = await _resume_context(session, inbound)
+            if resume is not None:
+                resume_decision, resume_text = resume
                 terms = await _terms_from_deal_sheet(session, conversation.id)
+                inbound_body = _resume_inbound_body(resume_decision, resume_text)
+            else:
+                resume_decision = None
+                terms = await extract_terms(
+                    gateway,
+                    inbound.body,
+                    tuple(item.kind.value for item in rate_card.items.values()),
+                )
+                if terms is None:
+                    terms = await _terms_from_deal_sheet(session, conversation.id)
+                inbound_body = inbound.body
 
             approval = await _approval_snapshot(session, conversation.id, terms)
             state: AgentState = {
@@ -120,7 +128,8 @@ async def run_agent_turn(
                 "creator_id": conversation.creator_id,
                 "brand_id": conversation.brand_id,
                 "inbound_message_id": inbound.id,
-                "inbound_body": inbound.body,
+                "inbound_body": inbound_body,
+                "resume_decision": resume_decision,
                 "creator_context": creator_context,
                 "conversation_context": conversation_context,
                 "deal_terms": terms,
@@ -132,6 +141,18 @@ async def run_agent_turn(
 
             stream_message_id = uuid4()
             stream_started = False
+
+            def publish_reset() -> None:
+                nonlocal stream_started
+                stream_started = False
+                event_bus.publish(
+                    conversation.id,
+                    {
+                        "event": "message.reset",
+                        "data": {"message_id": str(stream_message_id)},
+                    },
+                    store=False,
+                )
 
             def publish_delta(delta: str) -> None:
                 nonlocal stream_started
@@ -164,6 +185,7 @@ async def run_agent_turn(
                 gateway,
                 state,
                 on_delta=publish_delta,
+                on_reset=publish_reset,
             )
             persisted = await _persist_result(
                 session,
@@ -297,6 +319,35 @@ async def _creator_context(
     )
 
 
+async def _resume_context(
+    session: AsyncSession,
+    inbound: Any,
+) -> tuple[str, str | None] | None:
+    marker = inbound.client_message_id or ""
+    if not marker.startswith("approval-resume:"):
+        return None
+    try:
+        approval_id = UUID(marker.removeprefix("approval-resume:"))
+    except ValueError:
+        return None
+    decision = await conversation_queries.get_approval_decision(session, approval_id)
+    if decision is None:
+        return None
+    return decision.decision, decision.free_text
+
+
+def _resume_inbound_body(decision: str, free_text: str | None) -> str:
+    if decision == "approve":
+        return "We accept the deal at the approved terms."
+    if decision == "reject":
+        return (
+            "The creator rejected this exception. Tell the brand we cannot accept those terms "
+            "and keep the existing quote on the table."
+        )
+    instruction = free_text.strip() if free_text and free_text.strip() else "use your judgment"
+    return f"The creator asked for a change: {instruction}. Reply to the brand with the next step."
+
+
 async def _conversation_context(
     session: AsyncSession,
     conversation_id: UUID,
@@ -363,7 +414,7 @@ async def _persist_result(
         status = ConversationStatus.DECLINED
     elif decision is not None and decision.allowed:
         status = ConversationStatus.CLOSED
-    elif approval is not None:
+    elif approval is not None and result.get("resume_decision") not in {"reject", "instruct"}:
         status = ConversationStatus.AWAITING_CREATOR
     elif quote is None:
         status = ConversationStatus.QUALIFYING

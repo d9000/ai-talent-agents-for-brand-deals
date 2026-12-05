@@ -2,7 +2,7 @@
 
 An AI manager for content creators: it handles brand outreach, qualifies offers, negotiates fee and terms, closes inside the creator's rules, and escalates everything else for approval.
 
-This repository is at the **system-context scaffold** stage. The runtime, database wiring, single-origin frontend, health checks, and quality gates are in place. The domain model, authentication, model gateway, negotiation graph, and product screens are next.
+The app is implemented end to end: deterministic negotiation rules, approval-gated closing, live agent streaming with provider fallback, role-scoped product APIs, and the brand/creator UI. Approval decisions resume the agent from persisted state in a separate request. The remaining delivery item is the public deployment URL.
 
 ## Quickstart
 
@@ -121,7 +121,8 @@ npm run build
 | Agent rules and deterministic LangGraph core | Done |
 | HTTP API contracts (auth, creators, conversations, approvals) | Done |
 | Brand and creator UI | Done |
-| Provider gateway, agent worker, SSE completion events | Done (live keys required) |
+| Provider gateway, retry/fallback, circuit breaker, agent worker, SSE | Done (live keys required) |
 | Idempotency-key replay | Done |
 | Security controls (sessions, CSRF, headers, limits, audit logs) | Done |
+| Approval decision resumes the agent from persisted state | Done |
 | Deployment URL | Pending |

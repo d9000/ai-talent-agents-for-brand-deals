@@ -12,7 +12,7 @@ const statusMeta: Record<string, { label: string; className: string; dot: string
   },
   awaiting_creator: {
     label: 'Needs creator',
-    className: 'border-accent/40 bg-accent-soft text-accent',
+    className: 'border-accent/40 bg-accent-soft text-accent-strong',
     dot: 'bg-accent',
   },
   awaiting_brand: {
@@ -28,12 +28,12 @@ const statusMeta: Record<string, { label: string; className: string; dot: string
   quoted: { label: 'Quoted', className: 'border-line bg-surface text-ink', dot: 'bg-muted' },
   agreeing: {
     label: 'Agreeing',
-    className: 'border-accent/40 bg-accent-soft text-accent',
+    className: 'border-accent/40 bg-accent-soft text-accent-strong',
     dot: 'bg-accent',
   },
   pending: {
     label: 'Pending',
-    className: 'border-accent/40 bg-accent-soft text-accent',
+    className: 'border-accent/40 bg-accent-soft text-accent-strong',
     dot: 'bg-accent',
   },
   approved: { label: 'Approved', className: 'border-ok/30 bg-ok/10 text-ok', dot: 'bg-ok' },

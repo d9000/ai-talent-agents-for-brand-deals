@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../auth/AuthProvider'
 import { api, type ConversationSummary } from '../lib/api'
@@ -29,14 +29,18 @@ import {
 export function BrandWorkspacePage() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const creatorsQuery = useQuery({ queryKey: ['creators'], queryFn: api.listCreators })
+  const creatorsQuery = useQuery({
+    queryKey: ['creators'],
+    queryFn: api.listCreators,
+    enabled: user?.acting_role === 'brand',
+  })
   const creators = useMemo(() => creatorsQuery.data?.items ?? [], [creatorsQuery.data])
 
   const detailQueries = useQueries({
     queries: creators.map((creator) => ({
       queryKey: ['creator', creator.id],
       queryFn: () => api.getCreator(creator.id),
-      enabled: Boolean(creator.id),
+      enabled: Boolean(creator.id) && user?.acting_role === 'brand',
     })),
   })
 
@@ -44,7 +48,7 @@ export function BrandWorkspacePage() {
     queries: creators.map((creator) => ({
       queryKey: ['inbox', creator.id, 'all'],
       queryFn: () => api.listInbox(creator.id, 'all'),
-      enabled: Boolean(creator.id),
+      enabled: Boolean(creator.id) && user?.acting_role === 'brand',
     })),
   })
 
@@ -59,6 +63,15 @@ export function BrandWorkspacePage() {
       setCreatorId(creators[0].id)
     }
   }, [creatorId, creators])
+
+  if (user && user.acting_role !== 'brand') {
+    return (
+      <Navigate
+        to={user.acting_creator_id ? `/creators/${user.acting_creator_id}/inbox` : '/login'}
+        replace
+      />
+    )
+  }
 
   if (creatorsQuery.isPending) {
     return <WorkspaceSkeleton />

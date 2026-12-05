@@ -137,6 +137,7 @@ def gather(state: AgentState) -> AgentState:
 def make_draft_node(
     gateway: ModelGateway,
     on_delta: Callable[[str], None] | None = None,
+    on_reset: Callable[[], None] | None = None,
 ) -> AsyncNode:
     async def draft(state: AgentState) -> AgentState:
         request = ModelRequest(
@@ -146,6 +147,12 @@ def make_draft_node(
         parts: list[str] = []
         final: ModelChunk | None = None
         async for chunk in gateway.stream(request):
+            if chunk.reset:
+                parts.clear()
+                final = None
+                if on_reset is not None:
+                    on_reset()
+                continue
             if chunk.text:
                 parts.append(chunk.text)
                 if on_delta is not None:
@@ -219,6 +226,9 @@ def guard(state: AgentState) -> AgentState:
 
 
 def route_after_guard(state: AgentState) -> str:
+    if state.get("resume_decision") in {"reject", "instruct"}:
+        return "persist"
+
     decision = state.get("close_decision")
     if decision is not None:
         if decision.allowed:

@@ -1,8 +1,11 @@
 from typing import Any
 from uuid import UUID
 
+from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.worker import run_agent_turn
+from app.config import Settings
 from app.entities.auth import Principal
 from app.entities.enums import ApprovalDecisionType, ApprovalStatus
 from app.lib.idempotency import request_hash
@@ -66,6 +69,8 @@ async def decide(
     payload: ApprovalDecisionRequest,
     principal: Principal,
     session: AsyncSession,
+    settings: Settings,
+    background_tasks: BackgroundTasks,
     idempotency_key: str | None = None,
 ) -> ApprovalDecisionResponse:
     approval = await _approval(session, approval_id)
@@ -87,6 +92,12 @@ async def decide(
         approval_id,
         ApprovalDecisionType(payload.decision),
         payload.free_text,
+        settings=settings,
+    )
+    background_tasks.add_task(
+        run_agent_turn,
+        result.conversation_id,
+        result.agent_run_id,
     )
     updated = await _approval(session, result.approval_id)
     response = ApprovalDecisionResponse(
