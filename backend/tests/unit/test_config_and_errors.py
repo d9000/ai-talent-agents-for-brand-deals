@@ -41,3 +41,22 @@ def test_app_error_carries_problem_fields() -> None:
     assert error.code == "FORBIDDEN"
     assert error.title == "Not allowed"
     assert str(error) == "This action is outside the acting scope."
+
+
+def test_database_url_normalizes_railway_postgres_urls() -> None:
+    postgres = Settings(
+        _env_file=None,
+        database_url="postgres://user:pass@postgres.railway.internal:5432/railway",
+    )
+    postgresql = Settings(
+        _env_file=None,
+        database_url="postgresql://user:pass@postgres.railway.internal:5432/railway",
+    )
+    asyncpg = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://user:pass@postgres.railway.internal:5432/railway",
+    )
+
+    assert postgres.database_url.startswith("postgresql+asyncpg://")
+    assert postgresql.database_url.startswith("postgresql+asyncpg://")
+    assert asyncpg.database_url.startswith("postgresql+asyncpg://")

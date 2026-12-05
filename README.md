@@ -108,6 +108,18 @@ npm run format:check
 npm run build
 ```
 
+## Railway deployment
+
+`railway.json` builds the single-origin Docker image and checks `/readyz`. Create one web service from this repository and one PostgreSQL service, then set:
+
+- `DATABASE_URL=${{Postgres.DATABASE_URL}}` (the app normalizes Railway's `postgres://` URL)
+- `APP_ENV=production`
+- `APP_ORIGIN=https://<public-domain>`
+- `OPENAI_API_KEY`, `GEMINI_API_KEY`, and the model settings from `.env.example`
+- `RUN_MIGRATIONS_ON_STARTUP=true`, `SEED_ON_STARTUP=true`
+
+Enable Railway's **Wait for CI** setting on the service so it deploys only after the GitHub Actions workflow passes. The app serves the SPA and API from the same origin; no separate frontend service is needed.
+
 ## Status
 
 | Area | Status |
