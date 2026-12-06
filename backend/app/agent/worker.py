@@ -1,6 +1,6 @@
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -103,6 +103,11 @@ async def run_agent_turn(
             brand = await conversation_queries.get_brand(session, conversation.brand_id)
 
             creator_context, rate_card = await _creator_context(session, conversation.creator_id)
+            post_close_agreement = None
+            if conversation.status == ConversationStatus.CLOSED.value:
+                post_close_agreement = await conversation_queries.get_latest_agreement(
+                    session, conversation.id
+                )
             conversation_context = await _conversation_context(
                 session,
                 conversation.id,
@@ -125,6 +130,10 @@ async def run_agent_turn(
                     terms = await _terms_from_deal_sheet(session, conversation.id)
                 if terms is not None:
                     terms = apply_term_overrides(terms, inbound.body)
+                    if post_close_agreement is not None:
+                        base_terms = _terms_from_payload(post_close_agreement.terms)
+                        if base_terms is not None:
+                            terms = _merge_post_close_terms(base_terms, terms, inbound.body)
                 inbound_body = inbound.body
 
             approval = await _approval_snapshot(session, conversation.id, terms)
@@ -708,7 +717,10 @@ async def _terms_from_deal_sheet(session: AsyncSession, conversation_id: UUID) -
     )
     if version is None or not version.terms:
         return None
-    payload = version.terms
+    return _terms_from_payload(version.terms)
+
+
+def _terms_from_payload(payload: dict[str, Any]) -> DealTerms | None:
     deliverables: list[DeliverableRequest] = []
     raw_items = payload.get("deliverables")
     if isinstance(raw_items, list):
@@ -743,6 +755,46 @@ async def _terms_from_deal_sheet(session: AsyncSession, conversation_id: UUID) -
         formats=tuple(payload.get("formats") or ()),
         launch_within_days=payload.get("launch_within_days"),
         usage_unlimited=bool(payload.get("usage_unlimited")),
+    )
+
+
+def _merge_post_close_terms(
+    base: DealTerms,
+    changed: DealTerms,
+    body: str,
+) -> DealTerms:
+    normalized = body.lower()
+    additive = any(
+        word in normalized for word in ("add", "also", "include", "plus", "another", "as well")
+    )
+    deliverables = list(base.deliverables)
+    if additive:
+        by_kind = {item.kind: item for item in deliverables}
+        for item in changed.deliverables:
+            existing = by_kind.get(item.kind)
+            if existing is None:
+                deliverables.append(item)
+            else:
+                index = deliverables.index(existing)
+                add_another = "another" in normalized or "extra" in normalized
+                deliverables[index] = DeliverableRequest(
+                    kind=item.kind,
+                    quantity=(existing.quantity + item.quantity if add_another else item.quantity),
+                    unit_price=(
+                        item.unit_price if item.unit_price is not None else existing.unit_price
+                    ),
+                )
+    else:
+        deliverables = list(changed.deliverables)
+
+    overridden = apply_term_overrides(base, body)
+    return replace(
+        overridden,
+        deliverables=tuple(deliverables),
+        categories=changed.categories or base.categories,
+        formats=tuple(dict.fromkeys((*base.formats, *changed.formats))),
+        offer_total=changed.offer_total or base.offer_total,
+        usage_unlimited=overridden.usage_unlimited or changed.usage_unlimited,
     )
 
 
