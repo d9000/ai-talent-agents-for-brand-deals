@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.extraction import extract_terms
+from app.agent.extraction import apply_term_overrides, extract_terms
 from app.agent.graph import run_agent
 from app.agent.llm_gateway import ModelGateway
 from app.agent.providers.errors import ProviderError
@@ -123,6 +123,8 @@ async def run_agent_turn(
                 )
                 if terms is None:
                     terms = await _terms_from_deal_sheet(session, conversation.id)
+                if terms is not None:
+                    terms = apply_term_overrides(terms, inbound.body)
                 inbound_body = inbound.body
 
             approval = await _approval_snapshot(session, conversation.id, terms)
