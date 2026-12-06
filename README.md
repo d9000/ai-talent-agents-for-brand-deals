@@ -116,7 +116,7 @@ The Railway service runs the single-origin Docker image with Railway Postgres. T
 
 ### GitHub status
 
-The Railway service is deployed from the current local commit via the Railway CLI. Railway does not yet have access to the GitHub repository, so pushes do not auto-deploy. To enable deployment after CI, install the Railway GitHub App for `d9000/ai-talent-agents-for-brand-deals` and connect the `web` service source.
+The Railway `web` service is connected to `d9000/ai-talent-agents-for-brand-deals` on `main`. Railway **Wait for CI** is enabled, so pushes deploy only after the GitHub Actions workflow succeeds.
 
 ### Manual Railway deployment
 
