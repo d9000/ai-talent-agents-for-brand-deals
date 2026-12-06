@@ -112,7 +112,7 @@ npm run build
 
 Live demo: <https://web-production-b2b35b41.up.railway.app> · login `demo` / `change-me`.
 
-The Railway service runs the single-origin Docker image with Railway Postgres. The current deployment uses OpenAI GPT-6.2 Sol as primary and a temporary **Gemini 3.5 Flash-Lite** fallback because the account's OpenAI balance and Gemini 4 Hydrogen capacity are unavailable. Migrations and seed run from the container entrypoint.
+The Railway service runs the single-origin Docker image with Railway Postgres. The configured primary is OpenAI GPT-6.2 Sol and the fallback is Gemini 4 Hydrogen. The OpenAI key currently returns `no credits remaining`; until that billing/key issue is corrected, live replies run on the Hydrogen fallback. Migrations and seed run from the container entrypoint.
 
 ### GitHub status
 
