@@ -2,20 +2,37 @@
 
 An AI manager for content creators: it handles brand outreach, qualifies offers, negotiates fee and terms, closes inside the creator's rules, and escalates everything else for approval.
 
-The app is implemented end to end: deterministic negotiation rules, approval-gated closing, live agent streaming with provider fallback, role-scoped product APIs, and the brand/creator UI. Approval decisions resume the agent from persisted state in a separate request. The remaining delivery item is the public deployment URL.
+The app is implemented end to end: deterministic negotiation rules, approval-gated closing, live agent streaming with provider fallback, role-scoped product APIs, and the brand/creator UI. Approval decisions resume the agent from persisted state in a separate request, and full runs recover after a process restart.
 
-## Quickstart
+## For evaluators
+
+**Live demo:** <https://web-production-b2b35b41.up.railway.app> · login `demo` / `change-me`
+
+The deployed app uses the submitter's own OpenAI and Gemini API keys. The keys live only in Railway server-side variables; they are never sent to the browser. The optional evaluator-key/settings-screen path was not chosen, so no key input is exposed in the UI.
+
+Suggested flow:
+
+1. Sign in and open the **Brand desk**.
+2. Start a conversation with Lucía or Tomás, make an offer, then counter and push on usage/exclusivity.
+3. Switch to the creator view; review pending approvals and approve, reject, or instruct.
+4. Switch back to the brand; the agent resumes from the persisted decision.
+5. Open **Closed deals** to inspect final terms and uplift.
+
+The app only needs a browser for evaluation. Do not add evaluator keys to the live app.
+
+## Local run
 
 ```bash
 cp .env.example .env
+# add your OPENAI_API_KEY and GEMINI_API_KEY to .env
 docker compose up --build
 ```
 
-Open <http://localhost:8000>. Fill `OPENAI_API_KEY` and `GEMINI_API_KEY` in `.env` before starting if you want live agent replies.
+Open <http://localhost:8000>. This single command starts API, PostgreSQL with seed data, and the built frontend; no separate frontend service is required. The demo login is `demo` / `change-me`.
 
 Postgres is exposed on `localhost:5433` to avoid colliding with a local Postgres on 5432; `.env.example` uses that port.
 
-The demo login is `demo` / `change-me`. Sign in through the app; API sessions are cookie-based.
+Sign in through the app; API sessions are cookie-based.
 
 ## Local development
 
@@ -45,8 +62,9 @@ Base path: `/api/v1`.
 
 - `POST /auth/login` sets the session cookie and returns the CSRF token.
 - Mutations require `X-CSRF-Token` from login or `GET /auth/me`.
-- Implemented: auth and role switching, creators, rate cards/rules/voice, conversations and messages, deal-sheet reads, approvals and decisions, agreements, and the SSE heartbeat.
-- Agent runs execute in a background worker through the provider gateway; set both API keys for live replies. SSE streams token deltas, message completion, deal-sheet, approval, and error events. Without keys the agent publishes a model-unavailable error.
+- Implemented: auth and role switching, creators, rate cards/rules/voice, conversations and messages, live deal sheets, approvals and decisions, agreements, post-close amendments, and idempotency replay.
+- Agent runs execute in a background worker through the provider gateway. SSE streams token deltas, message completion, deal-sheet, approval, and error events. Runs left in progress are resumed from Postgres after a restart.
+- Model and effort are configuration only: change `LLM_PRIMARY_MODEL`, `LLM_PRIMARY_EFFORT`, `LLM_FALLBACK_MODEL`, or `LLM_FALLBACK_EFFORT` in `.env` and recreate the web container. No code change is required. The same variables control Railway.
 
 ## Health and metadata
 
@@ -58,9 +76,7 @@ Base path: `/api/v1`.
 
 ## Configuration
 
-Every environment variable is listed in [`.env.example`](.env.example). The important groups:
-
-Environment variables are read only through `backend/app/config.py`. Model IDs and effort levels are configuration, not code.
+Every environment variable is listed below and in [`.env.example`](.env.example). Environment variables are read only through `backend/app/config.py`; model IDs and effort levels are configuration, not code.
 
 | Variable | Required | Purpose |
 |---|---|---|
@@ -109,11 +125,11 @@ Environment variables are read only through `backend/app/config.py`. Model IDs a
 | `RUN_MIGRATIONS_ON_STARTUP` | yes | Run Alembic before Uvicorn |
 | `FRONTEND_DIST_DIR` | no | Override the built frontend path |
 
-`.env.example` contains the same names with safe placeholders.
+`.env.example` contains the same names with safe placeholders. `.env` is gitignored; it is not in Git history. Never commit keys. To use another model/effort, change only the corresponding environment variables and restart the service.
 
 ## Model choice
 
-The app uses OpenAI GPT-6.2 Sol as the primary model and Google Gemini 4 Hydrogen as the fallback. Both model IDs and reasoning effort levels are environment-configured. The decision and price comparison are recorded in [`DECISIONS.md`](DECISIONS.md) ADR-003 and ADR-005.
+The app uses OpenAI GPT-6.2 Sol as the primary model and Google Gemini 4 Hydrogen as the fallback. Both model IDs and reasoning effort levels are environment-configured; the deployed app uses the submitter's own server-side keys. The decision and price comparison are recorded in [`DECISIONS.md`](DECISIONS.md) ADR-003 and ADR-005. Persona evaluation results are in [`docs/evals/2026-12-06-persona-smoke.md`](docs/evals/2026-12-06-persona-smoke.md).
 
 ## Repository layout
 
@@ -186,6 +202,7 @@ Enable Railway's **Wait for CI** setting on the service so it deploys only after
 | HTTP API contracts (auth, creators, conversations, approvals) | Done |
 | Brand and creator UI | Done |
 | Provider gateway, retry/fallback, circuit breaker, agent worker, SSE | Done (live keys required) |
+| Persona evaluation, active-deal checks, inbox scoring, post-close amendments, restart recovery | Done |
 | Idempotency-key replay | Done |
 | Security controls (sessions, CSRF, headers, limits, audit logs) | Done |
 | Approval decision resumes the agent from persisted state | Done |
