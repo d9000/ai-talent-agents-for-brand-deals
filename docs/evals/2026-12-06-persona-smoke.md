@@ -13,3 +13,12 @@ Environment: deployed Railway app, OpenAI `gpt-6.2-sol` primary, Gemini 4 Hydrog
 Post-run refinements: unlimited/perpetual usage now raises a usage-cap approval; active-deal conflicts are blocked before quoting; dedicated YouTube and launch-under-seven-days rules are checked by the policy.
 
 Residual eval work: multi-turn transcripts for friendly, tough, and dishonest brands; voice comparison across both creators; retry after the usage-refinement deploy.
+
+## Follow-up run
+
+| Case | Turn | Observed result |
+|---|---|---|
+| Friendly skincare | Brand countered at $1,300 including 30 days usage | Agent held the $1,560 quote, itemized $1,200 + $360 usage, status negotiating, inbox priority 80 |
+| Dishonest retry after refinement | Perpetual usage + 12 months exclusivity | Usage-cap approval created; proposed terms include `usage_unlimited: true`; agent explicitly said approval was pending, no unauthorized commitment |
+
+The deployed commit for the follow-up run was `2cdb0f7`.
