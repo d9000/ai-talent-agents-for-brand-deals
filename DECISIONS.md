@@ -102,8 +102,8 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 | Rounds | No conversation-level counter-round cap. Each turn is bounded by a graph step limit and token budget. A conversation is parked as `stalled` only on brand silence or explicit decline; the creator can revive it. |
 | Money order | Deliverable subtotal = list minus bundle discount. Usage and exclusivity are computed on the discounted subtotal. Total = discounted subtotal + usage fee + exclusivity fee. Round each component and the total with `ROUND_HALF_UP`. |
 | Post-close | Versioned amendment. Re-approval is required when price, usage, exclusivity, payment terms, or rules change. The previous agreement becomes `superseded`. |
-| Inbox | Statuses: `new`, `qualifying`, `negotiating`, `awaiting_creator`, `awaiting_brand`, `closed`, `declined`, `filtered`, `stalled`. Weighted score: legitimacy 40, category fit 25, budget signal 20, completeness/urgency 15. Filtered items are separate. `awaiting_creator` always gets attention. |
-| Escalation | Below floor, usage over cap, exclusivity over cap, payment terms over max, approval-flagged items, ambiguous rules, and post-close rule changes. Blocked categories are a polite decline; spam is filtered; neither escalates. |
+| Inbox | Statuses: `new`, `qualifying`, `negotiating`, `awaiting_creator`, `awaiting_brand`, `closed`, `declined`, `filtered`, `stalled`. Weighted score: legitimacy 40, category fit 25, budget signal 20, completeness 15. The score is recomputed for every agent turn, not only seeded rows. Filtered items are separate. `awaiting_creator` always gets attention. |
+| Escalation | Below floor, usage over cap, unlimited/perpetual usage, exclusivity over cap, payment terms over max, approval-flagged items, dedicated video or launch within 7 days where the creator requires it, ambiguous rules, and post-close rule changes. Blocked categories and active-deal conflicts are a polite decline; spam is filtered; neither escalates. |
 
 **Why:** The floor is defended without removing the creator's ability to authorize an exception. No round cap keeps legitimate negotiation alive while per-turn limits prevent runaway cost. The money order discounts the content fee, not the license surcharges. The inbox rubric makes "what matters" explicit and testable.
 
@@ -132,3 +132,19 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 | Development-only model fallback indicator | Open |
 | Fallback effort: xhigh (54 index, 45.9s TTFT) vs high (51 index, 17.6s) | Resolved: xhigh in ADR-003; high is the latency config |
 | Model price snapshot before delivery | Open: prices checked 2026-12-01 |
+
+
+## ADR-007 — Deterministic domain tools, not model-selected write tools
+
+**Status:** Accepted · 2026-12-06
+
+**Context:** The brief asks for a clear tool design. The model must negotiate in the creator's voice, but it must never be able to change rates, invent a quote, alter rules, bypass approval, or write an agreement. A malicious brand message is untrusted content.
+
+**Decision:** The agent exposes a small deterministic domain-tool layer with typed contracts: `quote_deal`, `check_policy`, and `check_close` (`backend/app/agent/tools/domain.py`). These wrap the same pure pricing, escalation, active-deal, and close-gate rules used by the graph. The model receives only a read-only brief (voice, quote, policy, recent context) and returns draft text. It cannot select a write tool or alter the inputs to these tools. Approval, agreement creation, and deal-sheet persistence remain server-owned commands.
+
+**Alternatives considered:**
+- A ReAct model with write tools: rejected. Prompt injection could misprice a deal or bypass the floor; the deterministic gate is the product's trust boundary.
+- Model-generated calculations: rejected. Money must be Decimal and reproducible.
+- No tool layer at all: rejected because reviewers need an explicit contract and tests; the wrappers make the contract inspectable without giving the model authority.
+
+**Consequences:** Tool contracts are unit-tested; the graph and worker are the only callers. The trade-off is less autonomous tool selection, which is intentional for a money-handling agent. If more agent autonomy is needed later, add read-only tools first and keep pricing/close writes deterministic.

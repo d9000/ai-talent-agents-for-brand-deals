@@ -200,3 +200,28 @@ def test_policy_requires_approval_for_launch_within_week(rate_card) -> None:
     policy = evaluate_policy(terms, rate_card, rules)
 
     assert ApprovalReasonCode.APPROVAL_ITEM in policy.approval_reasons
+
+
+def test_policy_requires_approval_for_unlimited_usage(rate_card) -> None:
+    from app.entities.deal import CreatorRules
+
+    rules = CreatorRules(
+        usage_rate_pct=Decimal("30.00"),
+        usage_max_days=90,
+        exclusivity_rate_pct=Decimal("25.00"),
+        exclusivity_max_days=60,
+        bundle_min_items=3,
+        bundle_discount_pct=Decimal("10.00"),
+        payment_terms_max_days=30,
+        blocked_categories=(),
+        approval_categories=(),
+        approval_formats=(),
+    )
+    terms = DealTerms(
+        deliverables=(DeliverableRequest(DeliverableKind.REEL, 1),),
+        usage_unlimited=True,
+    )
+
+    policy = evaluate_policy(terms, rate_card, rules)
+
+    assert ApprovalReasonCode.USAGE_CAP in policy.approval_reasons

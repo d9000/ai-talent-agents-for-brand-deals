@@ -685,6 +685,7 @@ async def _terms_from_deal_sheet(session: AsyncSession, conversation_id: UUID) -
         categories=tuple(payload.get("categories") or ()),
         formats=tuple(payload.get("formats") or ()),
         launch_within_days=payload.get("launch_within_days"),
+        usage_unlimited=bool(payload.get("usage_unlimited")),
     )
 
 

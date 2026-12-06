@@ -6,7 +6,7 @@ from app.entities.deal import DealTerms
 
 
 def canonical_terms(terms: DealTerms) -> dict[str, Any]:
-    return {
+    canonical: dict[str, Any] = {
         "deliverables": [
             {
                 "kind": item.kind.value,
@@ -20,8 +20,12 @@ def canonical_terms(terms: DealTerms) -> dict[str, Any]:
         "payment_terms_days": terms.payment_terms_days,
         "categories": sorted(category.strip().lower() for category in terms.categories),
         "formats": sorted(value.strip().lower() for value in terms.formats),
-        "launch_within_days": terms.launch_within_days,
     }
+    if terms.launch_within_days is not None:
+        canonical["launch_within_days"] = terms.launch_within_days
+    if terms.usage_unlimited:
+        canonical["usage_unlimited"] = True
+    return canonical
 
 
 def terms_hash(terms: DealTerms) -> str:

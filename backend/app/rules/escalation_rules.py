@@ -58,7 +58,7 @@ def evaluate_policy(
         if unit_price < item.floor_price:
             approval_reasons.append(ApprovalReasonCode.BELOW_FLOOR)
 
-    if terms.usage_days > rules.usage_max_days:
+    if terms.usage_days > rules.usage_max_days or terms.usage_unlimited:
         approval_reasons.append(ApprovalReasonCode.USAGE_CAP)
     if terms.exclusivity_days > rules.exclusivity_max_days:
         approval_reasons.append(ApprovalReasonCode.EXCLUSIVITY_CAP)
