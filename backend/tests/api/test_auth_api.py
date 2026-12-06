@@ -148,9 +148,22 @@ async def test_conversation_flow(app) -> None:
         assert rate_card.status_code == 200
         assert rate_card.json()["items"][0]["floor_price"] == "950.00"
 
-        inbox = await client.get(f"/api/v1/creators/{creator_id}/conversations")
-        assert inbox.status_code == 200
-        assert any(item["conversation_id"] == conversation_id for item in inbox.json()["items"])
+        inbox_items = []
+        cursor = None
+        while True:
+            params = {"filter": "all", "limit": 100}
+            if cursor is not None:
+                params["cursor"] = cursor
+            inbox = await client.get(
+                f"/api/v1/creators/{creator_id}/conversations",
+                params=params,
+            )
+            assert inbox.status_code == 200
+            inbox_items.extend(inbox.json()["items"])
+            cursor = inbox.json()["next_cursor"]
+            if cursor is None:
+                break
+        assert any(item["conversation_id"] == conversation_id for item in inbox_items)
 
 
 @pytest.mark.asyncio
