@@ -1,3 +1,4 @@
+import asyncio
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ from app.rules.inbox_rules import score_inbox
 from app.rules.terms_rules import canonical_terms, terms_hash
 
 logger = structlog.get_logger(__name__)
+_recovery_tasks: set[asyncio.Task[None]] = set()
 
 
 class AgentTurnError(Exception):
@@ -188,6 +190,23 @@ async def run_agent_turn(
                 on_delta=publish_delta,
                 on_reset=publish_reset,
             )
+            if conversation.status == ConversationStatus.CLOSED.value and terms is not None:
+                latest_agreement = await conversation_queries.get_latest_agreement(
+                    session, conversation.id
+                )
+                if latest_agreement is not None:
+                    result["close_decision"] = None
+                    if latest_agreement.terms_hash != terms_hash(terms):
+                        result["approval"] = ApprovalSnapshot(
+                            reason_code=ApprovalReasonCode.POST_CLOSE_CHANGE,
+                            terms=terms,
+                            terms_hash=terms_hash(terms),
+                            status=ApprovalStatus.PENDING,
+                            recommendation=(
+                                "The brand changed terms after close; "
+                                "the creator must approve the amendment."
+                            ),
+                        )
             persisted = await _persist_result(
                 session,
                 run,
@@ -251,6 +270,37 @@ async def run_agent_turn(
                     },
                 },
             )
+
+
+async def recover_running_turns(
+    *,
+    gateway: ModelGateway | None = None,
+    settings: Settings | None = None,
+    wait: bool = False,
+) -> list[UUID]:
+    async with session_factory() as session:
+        runs = await conversation_queries.list_running_agent_runs(session)
+        targets = [(run.conversation_id, run.id) for run in runs]
+
+    tasks: list[asyncio.Task[None]] = []
+    for conversation_id, run_id in targets:
+        task = asyncio.create_task(
+            run_agent_turn(
+                conversation_id,
+                run_id,
+                gateway=gateway,
+                settings=settings,
+            )
+        )
+        tasks.append(task)
+
+    if wait:
+        await asyncio.gather(*tasks)
+    else:
+        for task in tasks:
+            _recovery_tasks.add(task)
+            task.add_done_callback(_recovery_tasks.discard)
+    return [run_id for _, run_id in targets]
 
 
 async def _creator_context(
@@ -483,7 +533,7 @@ async def _persist_result(
             session,
             conversation.id,
         )
-        await agreement_commands.create_agreement(
+        agreement = await agreement_commands.create_agreement(
             session,
             conversation_id=conversation.id,
             version=existing_version + 1,
@@ -496,6 +546,11 @@ async def _persist_result(
                 Decimal("0.0001"),
                 rounding=ROUND_HALF_UP,
             ),
+        )
+        await agreement_commands.supersede_previous_agreements(
+            session,
+            conversation_id=conversation.id,
+            keep_version=agreement.version,
         )
         if deal_sheet is not None:
             await conversation_commands.update_deal_sheet(

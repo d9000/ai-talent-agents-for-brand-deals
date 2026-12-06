@@ -60,14 +60,56 @@ Base path: `/api/v1`.
 
 Every environment variable is listed in [`.env.example`](.env.example). The important groups:
 
-- **Database:** `DATABASE_URL`
-- **Demo login:** `DEMO_USERNAME`, `DEMO_PASSWORD`
-- **Primary model:** `OPENAI_API_KEY`, `LLM_PRIMARY_*`
-- **Fallback model:** `GEMINI_API_KEY`, `LLM_FALLBACK_*`
-- **Observability:** `SENTRY_*`
-- **Sessions and limits:** `SESSION_*`, `MAX_MESSAGE_CHARS`
-
 Environment variables are read only through `backend/app/config.py`. Model IDs and effort levels are configuration, not code.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `APP_ENV` | yes | `development`, `test`, or `production` |
+| `APP_ORIGIN` | yes | Public origin for CSRF, cookies, and the single-origin app |
+| `APP_VERSION` | yes | Health/version and Sentry release |
+| `PORT` | yes | Uvicorn port |
+| `LOG_LEVEL` | yes | `INFO` in production |
+| `DATABASE_URL` | yes | PostgreSQL URL; `postgres://` and `postgresql://` are normalized to asyncpg |
+| `DEMO_USERNAME` | yes | Demo login |
+| `DEMO_PASSWORD` | yes | Demo password; published in this README |
+| `OPENAI_API_KEY` | primary | OpenAI server-side key |
+| `OPENAI_BASE_URL` | no | OpenAI API base |
+| `LLM_PRIMARY_PROVIDER` | yes | `openai` |
+| `LLM_PRIMARY_MODEL` | yes | `gpt-6.2-sol` |
+| `LLM_PRIMARY_EFFORT` | yes | `high` |
+| `GEMINI_API_KEY` | fallback | Google server-side key |
+| `GEMINI_BASE_URL` | no | Gemini API base |
+| `LLM_FALLBACK_PROVIDER` | yes | `google` |
+| `LLM_FALLBACK_MODEL` | yes | `gemini-4-hydrogen` |
+| `LLM_FALLBACK_EFFORT` | yes | `xhigh` |
+| `LLM_FALLBACK_ENABLED` | yes | `true` in production |
+| `LLM_TEMPERATURE` | no | Omit for reasoning models |
+| `LLM_MAX_OUTPUT_TOKENS` | yes | Per-call output cap |
+| `LLM_PRIMARY_TIMEOUT_SECONDS` | yes | Primary total timeout |
+| `LLM_FALLBACK_TIMEOUT_SECONDS` | yes | Fallback total timeout |
+| `LLM_PRIMARY_TTFT_TIMEOUT_SECONDS` | yes | Primary first-token timeout |
+| `LLM_FALLBACK_TTFT_TIMEOUT_SECONDS` | yes | Fallback first-token timeout |
+| `LLM_PRIMARY_RETRIES` | yes | Retries before fallback |
+| `LLM_PRIMARY_INPUT_PRICE` | no | Primary input $/1M tokens |
+| `LLM_PRIMARY_CACHED_INPUT_PRICE` | no | Primary cached input $/1M tokens |
+| `LLM_PRIMARY_OUTPUT_PRICE` | no | Primary output $/1M tokens |
+| `LLM_FALLBACK_INPUT_PRICE` | no | Fallback input $/1M tokens |
+| `LLM_FALLBACK_CACHED_INPUT_PRICE` | no | Fallback cached input $/1M tokens |
+| `LLM_FALLBACK_OUTPUT_PRICE` | no | Fallback output $/1M tokens |
+| `LLM_CIRCUIT_FAILURES` | yes | Failures before circuit opens |
+| `LLM_CIRCUIT_COOLDOWN_SECONDS` | yes | Circuit cooldown |
+| `SENTRY_DSN` | no | Empty disables Sentry |
+| `SENTRY_ENVIRONMENT` | yes | Sentry environment |
+| `SENTRY_TRACES_SAMPLE_RATE` | no | Sentry trace sample |
+| `SESSION_IDLE_MINUTES` | yes | Idle session timeout |
+| `SESSION_ABSOLUTE_HOURS` | yes | Absolute session timeout |
+| `SESSION_TOUCH_SECONDS` | yes | Active-session refresh interval |
+| `MAX_MESSAGE_CHARS` | yes | Inbound message cap, default 4000 |
+| `SEED_ON_STARTUP` | yes | Run idempotent seed on startup |
+| `RUN_MIGRATIONS_ON_STARTUP` | yes | Run Alembic before Uvicorn |
+| `FRONTEND_DIST_DIR` | no | Override the built frontend path |
+
+`.env.example` contains the same names with safe placeholders.
 
 ## Model choice
 

@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.agent.llm_gateway import ModelChunk, ModelRequest, ModelResult
 from app.agent.providers.errors import ProviderError
-from app.agent.worker import run_agent_turn
+from app.agent.worker import recover_running_turns, run_agent_turn
 from app.config import Settings
 from app.db.models import AgentRun, Approval, Message
 from app.db.session import session_factory
@@ -281,3 +281,41 @@ async def test_worker_publishes_reset_when_fallback_restarts_partial_stream() ->
         )
     agent_messages = [message for message in messages if message.author == "agent"]
     assert agent_messages[-1].body == "retried draft"
+
+
+@pytest.mark.asyncio
+async def test_recovery_resumes_a_running_agent_run() -> None:
+    from sqlalchemy import update
+
+    from app.db.models import AgentRun
+
+    async with session_factory() as session:
+        await session.execute(
+            update(AgentRun).where(AgentRun.status == "running").values(status="failed")
+        )
+        await session.commit()
+
+    start = await _start(body="We can offer $1,200 for a reel with 30 days usage.")
+    recovered = await recover_running_turns(
+        gateway=FakeGateway(
+            {
+                "deliverables": [{"kind": "reel", "quantity": 1, "unit_price": "1200.00"}],
+                "usage_days": 30,
+            },
+            draft="Recovered reply.",
+        ),
+        settings=settings(),
+        wait=True,
+    )
+
+    async with session_factory() as session:
+        run = await session.get(AgentRun, start.agent_run_id)
+        messages = await conversation_queries.list_messages(
+            session, start.conversation_id, limit=20, offset=0
+        )
+
+    assert start.agent_run_id in recovered
+    assert run is not None and run.status == "completed"
+    assert any(
+        message.author == "agent" and message.body == "Recovered reply." for message in messages
+    )

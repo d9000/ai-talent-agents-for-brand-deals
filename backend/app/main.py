@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.agent.worker import recover_running_turns
 from app.api import health
 from app.api.v1.router import router as v1_router
 from app.config import Settings, get_settings
@@ -38,6 +39,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except Exception:
                 logger.exception("seed_failed")
         logger.info("app_started", environment=app_settings.app_env)
+        recovered = await recover_running_turns()
+        if recovered:
+            logger.info("agent_runs_recovered", count=len(recovered))
         yield
         await dispose_engine()
         logger.info("app_stopped")

@@ -103,11 +103,12 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 | Money order | Deliverable subtotal = list minus bundle discount. Usage and exclusivity are computed on the discounted subtotal. Total = discounted subtotal + usage fee + exclusivity fee. Round each component and the total with `ROUND_HALF_UP`. |
 | Post-close | Versioned amendment. Re-approval is required when price, usage, exclusivity, payment terms, or rules change. The previous agreement becomes `superseded`. |
 | Inbox | Statuses: `new`, `qualifying`, `negotiating`, `awaiting_creator`, `awaiting_brand`, `closed`, `declined`, `filtered`, `stalled`. Weighted score: legitimacy 40, category fit 25, budget signal 20, completeness 15. The score is recomputed for every agent turn, not only seeded rows. Filtered items are separate. `awaiting_creator` always gets attention. |
-| Escalation | Below floor, usage over cap, unlimited/perpetual usage, exclusivity over cap, payment terms over max, approval-flagged items, dedicated video or launch within 7 days where the creator requires it, ambiguous rules, and post-close rule changes. Blocked categories and active-deal conflicts are a polite decline; spam is filtered; neither escalates. |
+| Escalation | Below floor, usage over cap, unlimited/perpetual usage, exclusivity over cap, payment terms over max, approval-flagged items, dedicated video or launch within 7 days where the creator requires it, active-deal category conflicts, ambiguous rules, and post-close changes. Blocked categories and active-deal conflicts are a polite decline; spam is filtered; neither escalates. |
+| Post-close | Versioned amendment. Any changed terms after close create a `POST_CLOSE_CHANGE` approval. On approval, a new agreement version is recorded; previous versions become `superseded`. |
 
 **Why:** The floor is defended without removing the creator's ability to authorize an exception. No round cap keeps legitimate negotiation alive while per-turn limits prevent runaway cost. The money order discounts the content fee, not the license surcharges. The inbox rubric makes "what matters" explicit and testable.
 
-**Consequences:** The close gate implements the escalation matrix. The inbox query uses the rubric. The UI exposes status and attention, not a raw priority score. `stalled` is inactivity-driven, not round-driven.
+**Consequences:** The close gate implements the escalation matrix. The inbox query uses the recomputed score. The UI exposes status and attention, not a raw priority score. `stalled` is inactivity-driven, not round-driven.
 
 ## Resolved product decisions
 
@@ -124,14 +125,14 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 
 | Item | Status |
 |---|---|
-| Final deal sheet fields and per-line vs sheet-level usage/exclusivity | Open |
-| Seed conversation scenarios and fictional brand names | Open |
+| Deal sheet fields | Resolved: deliverables, list/floor prices, bundle, usage, exclusivity, payment terms, totals, version history |
+| Seed conversation scenarios and fictional brand names | Resolved: seeded at startup and idempotent |
 | Whether `stalled` is a status or a derived flag | Resolved: status (ADR-006) |
-| Whether the brand view needs a conversation list | Open |
-| Whether approvals expire | Open |
-| Development-only model fallback indicator | Open |
+| Whether the brand view needs a conversation list | Resolved: recent activity and per-creator inbox |
+| Whether approvals expire | Open; no expiry for the demo |
+| Development-only model fallback indicator | Open; fallback metadata is recorded on the run but not shown to the brand |
 | Fallback effort: xhigh (54 index, 45.9s TTFT) vs high (51 index, 17.6s) | Resolved: xhigh in ADR-003; high is the latency config |
-| Model price snapshot before delivery | Open: prices checked 2026-12-01 |
+| Model price snapshot before delivery | Resolved: checked 2026-12-01 and recorded in ADR-003 |
 
 
 ## ADR-007 — Deterministic domain tools, not model-selected write tools
@@ -148,3 +149,16 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 - No tool layer at all: rejected because reviewers need an explicit contract and tests; the wrappers make the contract inspectable without giving the model authority.
 
 **Consequences:** Tool contracts are unit-tested; the graph and worker are the only callers. The trade-off is less autonomous tool selection, which is intentional for a money-handling agent. If more agent autonomy is needed later, add read-only tools first and keep pricing/close writes deterministic.
+
+
+## ADR-008 — Durable resume and post-close amendments
+
+**Status:** Accepted · 2026-12-06
+
+**Context:** The challenge requires resume across requests and process boundaries. The original approval-resume path created a durable creator message and agent run, but a crash after the decision and before the background turn could leave the run `running`. Closed conversations could also receive new terms without an explicit amendment gate.
+
+**Decision:** On startup, the app lists runs still marked `running` in Postgres and reschedules them through the same worker. The worker reads the inbound message and approval state from the database, so no in-memory checkpoint is required. After a close, a new brand message with changed terms is converted into a `POST_CLOSE_CHANGE` approval; the old agreement remains active until the creator approves. Approval creates a new agreement version and marks previous versions `superseded`. The closed-deals UI aggregates only active agreements.
+
+**Alternatives:** In-memory-only background tasks (loses work on restart); immediate amendment without approval (breaks the creator's authority); blocking the approval request on a model call (violates request latency and failure isolation).
+
+**Consequences:** Recovery is at-least-once; the run status, message idempotency keys, and approval hash prevent duplicate money writes. The single-instance demo assumes one worker; a scaled deployment needs a lease/queue. Approval decisions remain the explicit boundary for any post-close commitment.

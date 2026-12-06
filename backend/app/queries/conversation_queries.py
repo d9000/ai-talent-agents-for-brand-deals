@@ -114,6 +114,14 @@ async def get_agent_run(session: AsyncSession, run_id: UUID) -> AgentRun | None:
     return await session.get(AgentRun, run_id)
 
 
+async def list_running_agent_runs(session: AsyncSession) -> Sequence[AgentRun]:
+    return (
+        await session.scalars(
+            select(AgentRun).where(AgentRun.status == "running").order_by(AgentRun.started_at)
+        )
+    ).all()
+
+
 async def get_message(session: AsyncSession, message_id: UUID) -> Message | None:
     return await session.get(Message, message_id)
 

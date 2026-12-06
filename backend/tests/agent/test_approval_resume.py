@@ -192,3 +192,72 @@ async def test_instruction_resumes_without_closing() -> None:
 
     assert status == "negotiating"
     assert agreements == 0
+
+
+@pytest.mark.asyncio
+async def test_post_close_change_requires_approval_and_supersedes_agreement() -> None:
+    conversation_id, approval_id, _ = await _start_with_approval()
+    await _decide_and_resume(
+        conversation_id,
+        approval_id,
+        ApprovalDecisionType.APPROVE,
+        None,
+        draft="Confirmed. I will record the agreement.",
+    )
+
+    async with session_factory() as session:
+        follow_up = await conversation_workflows.send_message(
+            session,
+            settings(),
+            conversation_id=conversation_id,
+            body="Can we add a Story for $1,400 total?",
+            client_message_id=f"post-close-{uuid4()}",
+        )
+
+    await run_agent_turn(
+        conversation_id,
+        follow_up.agent_run_id,
+        gateway=FakeGateway(
+            {
+                "deliverables": [
+                    {"kind": "reel", "quantity": 1, "unit_price": "1200.00"},
+                    {"kind": "story_set", "quantity": 1, "unit_price": "450.00"},
+                ],
+                "usage_days": 0,
+            },
+            draft="I need to check the added scope with the creator.",
+        ),
+    )
+
+    async with session_factory() as session:
+        pending = await session.scalar(
+            select(Approval).where(
+                Approval.conversation_id == conversation_id,
+                Approval.status == "pending",
+            )
+        )
+    assert pending is not None
+    assert pending.reason_code == "POST_CLOSE_CHANGE"
+
+    await _decide_and_resume(
+        conversation_id,
+        pending.id,
+        ApprovalDecisionType.APPROVE,
+        None,
+        draft="Confirmed. I will record the amended agreement.",
+    )
+
+    async with session_factory() as session:
+        agreements = await conversation_queries.list_agreements(
+            session,
+            (await conversation_queries.get_conversation(session, conversation_id)).creator_id,
+            limit=100,
+            offset=0,
+        )
+        matching = sorted(
+            (agreement for agreement in agreements if agreement.conversation_id == conversation_id),
+            key=lambda agreement: agreement.version,
+        )
+    assert [agreement.version for agreement in matching] == [1, 2]
+    assert matching[0].status == "superseded"
+    assert matching[1].status == "active"

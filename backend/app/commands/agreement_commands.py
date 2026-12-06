@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Agreement
@@ -34,3 +35,21 @@ async def create_agreement(
     session.add(row)
     await session.flush()
     return row
+
+
+async def supersede_previous_agreements(
+    session: AsyncSession,
+    *,
+    conversation_id: UUID,
+    keep_version: int,
+) -> None:
+    await session.execute(
+        update(Agreement)
+        .where(
+            Agreement.conversation_id == conversation_id,
+            Agreement.version < keep_version,
+            Agreement.status == AgreementStatus.ACTIVE.value,
+        )
+        .values(status=AgreementStatus.SUPERSEDED.value)
+    )
+    await session.flush()

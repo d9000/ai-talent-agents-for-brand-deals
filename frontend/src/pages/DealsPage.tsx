@@ -43,7 +43,9 @@ export function DealsPage() {
     )
   }
 
-  const agreements = agreementsQuery.data?.items ?? []
+  const agreements = (agreementsQuery.data?.items ?? []).filter(
+    (agreement) => agreement.status === 'active',
+  )
   const totalClosed = agreements.reduce((sum, agreement) => sum + Number(agreement.total), 0)
   const averageUplift =
     agreements.length > 0

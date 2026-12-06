@@ -65,7 +65,9 @@ export function ConversationPage() {
   const messages = messagesQuery.data?.items ?? []
   const conversation = conversationQuery.data
   const agreement =
-    agreementsQuery.data?.items.find((item) => item.conversation_id === conversationId) ?? null
+    agreementsQuery.data?.items.find(
+      (item) => item.conversation_id === conversationId && item.status === 'active',
+    ) ?? null
   const lastMessage = messages[messages.length - 1]
   const agentBusy = queued
   const awaitingAgent = lastMessage?.author === 'brand' && !agentError
