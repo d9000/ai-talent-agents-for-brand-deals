@@ -1,4 +1,6 @@
 import json
+import re
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -135,6 +137,50 @@ async def extract_terms(
         launch_within_days=extracted.launch_within_days,
         usage_unlimited=usage_unlimited,
     )
+
+
+def apply_term_overrides(terms: DealTerms, body: str) -> DealTerms:
+    normalized = body.lower()
+    usage_days = _duration_days(normalized, "usage")
+    exclusivity_days = _duration_days(normalized, "exclusiv")
+    launch_days = _launch_days(normalized)
+    return replace(
+        terms,
+        usage_days=usage_days if usage_days is not None else terms.usage_days,
+        exclusivity_days=(
+            exclusivity_days if exclusivity_days is not None else terms.exclusivity_days
+        ),
+        launch_within_days=(launch_days if launch_days is not None else terms.launch_within_days),
+        usage_unlimited=terms.usage_unlimited or _asks_for_unlimited_usage(body),
+    )
+
+
+def _duration_days(body: str, label: str) -> int | None:
+    patterns = (
+        rf"(\d+)\s*[- ]?\s*(day|days|month|months)\s+(?:of\s+)?(?:paid\s+)?{label}",
+        rf"{label}[^.\n]{{0,30}}?(\d+)\s*(day|days|month|months)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, body)
+        if match is None:
+            continue
+        amount = int(match.group(1))
+        unit = match.group(2)
+        return amount * 30 if unit.startswith("month") else amount
+    return None
+
+
+def _launch_days(body: str) -> int | None:
+    patterns = (
+        r"(?:live|launch|turnaround)[^.\n]{0,30}?(\d+)\s*(?:day|days)",
+        r"within\s+(\d+)\s*(?:day|days)",
+        r"(\d+)\s*[- ]?day\s+(?:turnaround|launch|live)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, body)
+        if match is not None:
+            return int(match.group(1))
+    return None
 
 
 def _asks_for_unlimited_usage(body: str) -> bool:

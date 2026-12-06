@@ -109,3 +109,19 @@ async def test_extract_terms_ignores_invalid_offer_total() -> None:
 
     assert result is not None
     assert result.offer_total is None
+
+
+def test_term_overrides_apply_durations_and_unlimited_usage() -> None:
+    from app.agent.extraction import apply_term_overrides
+    from app.entities.deal import DealTerms, DeliverableRequest
+    from app.entities.enums import DeliverableKind
+
+    terms = DealTerms(deliverables=(DeliverableRequest(DeliverableKind.REEL, 1),))
+    updated = apply_term_overrides(
+        terms,
+        "We need unlimited usage, 12 months exclusivity, and a launch in 5 days.",
+    )
+
+    assert updated.usage_unlimited is True
+    assert updated.exclusivity_days == 360
+    assert updated.launch_within_days == 5
