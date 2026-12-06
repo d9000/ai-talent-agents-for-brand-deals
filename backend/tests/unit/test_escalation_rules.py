@@ -114,3 +114,89 @@ def test_close_allows_in_policy_terms_without_approval(rate_card, creator_contex
 
     assert decision.allowed is True
     assert decision.requires_approval is False
+
+
+def test_policy_blocks_active_exclusivity(rate_card, creator_context) -> None:
+    from datetime import date
+
+    from app.entities.creator import ActiveDealContext
+
+    deal = ActiveDealContext(
+        brand_name="Hidra",
+        category="sports drinks",
+        exclusivity_scope="sports drinks",
+        ends_at=date(2027, 1, 15),
+    )
+    terms = DealTerms(
+        deliverables=(DeliverableRequest(DeliverableKind.REEL, 1),),
+        categories=("sports drinks",),
+    )
+
+    policy = evaluate_policy(
+        terms,
+        rate_card,
+        creator_context.rules,
+        active_deals=(deal,),
+    )
+
+    assert policy.blocked is True
+    assert policy.blocked_reason == "active exclusivity: Hidra (sports drinks)"
+
+
+def test_policy_requires_approval_for_dedicated_youtube(rate_card) -> None:
+    from app.entities.deal import CreatorRules, RateCard, RateCardItem
+    from app.entities.enums import RateUnit
+
+    card = RateCard(
+        version=1,
+        items={
+            DeliverableKind.YT_DEDICATED: RateCardItem(
+                DeliverableKind.YT_DEDICATED,
+                Decimal("9000.00"),
+                Decimal("7500.00"),
+                RateUnit.VIDEO,
+            )
+        },
+    )
+    rules = CreatorRules(
+        usage_rate_pct=Decimal("20.00"),
+        usage_max_days=180,
+        exclusivity_rate_pct=Decimal("30.00"),
+        exclusivity_max_days=90,
+        bundle_min_items=3,
+        bundle_discount_pct=Decimal("0.00"),
+        payment_terms_max_days=45,
+        blocked_categories=(),
+        approval_categories=(),
+        approval_formats=("dedicated YouTube video", "launch under 7 days"),
+    )
+    terms = DealTerms(deliverables=(DeliverableRequest(DeliverableKind.YT_DEDICATED, 1),))
+
+    policy = evaluate_policy(terms, card, rules)
+
+    assert ApprovalReasonCode.APPROVAL_ITEM in policy.approval_reasons
+
+
+def test_policy_requires_approval_for_launch_within_week(rate_card) -> None:
+    from app.entities.deal import CreatorRules
+
+    rules = CreatorRules(
+        usage_rate_pct=Decimal("20.00"),
+        usage_max_days=180,
+        exclusivity_rate_pct=Decimal("30.00"),
+        exclusivity_max_days=90,
+        bundle_min_items=3,
+        bundle_discount_pct=Decimal("0.00"),
+        payment_terms_max_days=45,
+        blocked_categories=(),
+        approval_categories=(),
+        approval_formats=("launch under 7 days",),
+    )
+    terms = DealTerms(
+        deliverables=(DeliverableRequest(DeliverableKind.YT_SHORT, 1),),
+        launch_within_days=5,
+    )
+
+    policy = evaluate_policy(terms, rate_card, rules)
+
+    assert ApprovalReasonCode.APPROVAL_ITEM in policy.approval_reasons

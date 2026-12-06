@@ -4,11 +4,9 @@ from decimal import Decimal
 from app.agent.llm_gateway import ModelChunk, ModelGateway, ModelRequest, ModelResult
 from app.agent.prompts.draft import build_draft_messages
 from app.agent.state import AgentState
+from app.agent.tools.domain import check_close, check_policy, quote_terms
 from app.entities.agent import ApprovalSnapshot, Qualification
 from app.entities.enums import ApprovalReasonCode, ApprovalStatus, Intent
-from app.rules.close_rules import evaluate_close
-from app.rules.escalation_rules import evaluate_policy
-from app.rules.pricing_rules import quote_deal
 from app.rules.terms_rules import terms_hash
 
 Node = Callable[[AgentState], AgentState]
@@ -54,7 +52,7 @@ def qualify(state: AgentState) -> AgentState:
 
     blocked_category: str | None = None
     if creator is not None and terms is not None:
-        policy = evaluate_policy(terms, creator.rate_card, creator.rules)
+        policy = check_policy(terms, creator.rate_card, creator.rules, creator.active_deals)
         blocked_category = policy.blocked_reason
 
     is_spam = intent is Intent.SPAM or not body
@@ -125,8 +123,8 @@ def gather(state: AgentState) -> AgentState:
     if creator is None or terms is None:
         return state
 
-    quote = quote_deal(terms, creator.rate_card, creator.rules)
-    policy = evaluate_policy(terms, creator.rate_card, creator.rules)
+    quote = quote_terms(terms, creator.rate_card, creator.rules)
+    policy = check_policy(terms, creator.rate_card, creator.rules, creator.active_deals)
 
     updated = state.copy()
     updated["quote"] = quote
@@ -216,11 +214,12 @@ def guard(state: AgentState) -> AgentState:
 
     updated = state.copy()
     if state.get("intent") is Intent.ACCEPT:
-        updated["close_decision"] = evaluate_close(
+        updated["close_decision"] = check_close(
             terms,
             creator.rate_card,
             creator.rules,
             state.get("approval"),
+            creator.active_deals,
         )
     return updated
 

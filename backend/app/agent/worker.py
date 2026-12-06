@@ -45,6 +45,7 @@ from app.entities.enums import (
 )
 from app.lib.event_bus import event_bus
 from app.queries import conversation_queries, creator_queries
+from app.rules.inbox_rules import score_inbox
 from app.rules.terms_rules import canonical_terms, terms_hash
 
 logger = structlog.get_logger(__name__)
@@ -514,6 +515,7 @@ async def _persist_result(
         needs_attention=needs_attention,
         filtered_reason=filtered_reason,
         last_message_at=now,
+        priority_score=score_inbox(qualification, terms),
     )
 
     message_id: UUID | None = None
@@ -682,6 +684,7 @@ async def _terms_from_deal_sheet(session: AsyncSession, conversation_id: UUID) -
         payment_terms_days=int(payload.get("payment_terms_days") or 30),
         categories=tuple(payload.get("categories") or ()),
         formats=tuple(payload.get("formats") or ()),
+        launch_within_days=payload.get("launch_within_days"),
     )
 
 

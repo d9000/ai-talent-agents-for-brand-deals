@@ -201,10 +201,13 @@ async def update_conversation(
     needs_attention: bool = False,
     filtered_reason: str | None = None,
     last_message_at: datetime | None = None,
+    priority_score: Decimal | None = None,
 ) -> None:
     conversation.status = status.value
     conversation.needs_attention = needs_attention
     conversation.filtered_reason = filtered_reason
+    if priority_score is not None:
+        conversation.priority_score = priority_score
     if current_offer_total is not None:
         conversation.current_offer_total = current_offer_total
     if conversation.first_offer_total is None and (

@@ -1,4 +1,5 @@
 from app.entities.agent import ApprovalSnapshot, CloseDecision
+from app.entities.creator import ActiveDealContext
 from app.entities.deal import CreatorRules, DealTerms, RateCard
 from app.entities.enums import ApprovalStatus
 from app.rules.escalation_rules import evaluate_policy
@@ -10,8 +11,9 @@ def evaluate_close(
     rate_card: RateCard,
     rules: CreatorRules,
     approval: ApprovalSnapshot | None,
+    active_deals: tuple[ActiveDealContext, ...] = (),
 ) -> CloseDecision:
-    policy = evaluate_policy(terms, rate_card, rules)
+    policy = evaluate_policy(terms, rate_card, rules, active_deals)
     if policy.blocked:
         return CloseDecision(
             allowed=False,

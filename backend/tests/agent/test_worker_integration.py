@@ -123,6 +123,7 @@ async def test_worker_persists_below_floor_approval_and_agent_message() -> None:
     assert conversation is not None
     assert conversation.status == "awaiting_creator"
     assert conversation.needs_attention is True
+    assert conversation.priority_score > 0
     assert run is not None and run.status == "completed"
     assert run.fallback_used is False
     assert len(approvals) == 1

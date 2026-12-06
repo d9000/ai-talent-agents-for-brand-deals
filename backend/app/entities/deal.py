@@ -23,6 +23,7 @@ class DealTerms:
     categories: tuple[str, ...] = ()
     formats: tuple[str, ...] = ()
     offer_total: Decimal | None = None
+    launch_within_days: int | None = None
 
     @property
     def has_deliverables(self) -> bool:

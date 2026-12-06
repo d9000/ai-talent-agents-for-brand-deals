@@ -1,12 +1,14 @@
 from app.entities.agent import PolicyResult
+from app.entities.creator import ActiveDealContext
 from app.entities.deal import CreatorRules, DealTerms, RateCard
-from app.entities.enums import ApprovalReasonCode
+from app.entities.enums import ApprovalReasonCode, DeliverableKind
 
 
 def evaluate_policy(
     terms: DealTerms,
     rate_card: RateCard,
     rules: CreatorRules,
+    active_deals: tuple[ActiveDealContext, ...] = (),
 ) -> PolicyResult:
     categories = {value.strip().lower() for value in terms.categories}
     formats = {value.strip().lower() for value in terms.formats}
@@ -19,6 +21,20 @@ def evaluate_policy(
         return PolicyResult(
             blocked=True,
             blocked_reason=f"blocked category: {blocked_category}",
+            approval_reasons=(),
+            violations=(),
+        )
+
+    active_conflict = next(
+        (deal for deal in active_deals if _matches_active_scope(categories, deal)),
+        None,
+    )
+    if active_conflict is not None:
+        return PolicyResult(
+            blocked=True,
+            blocked_reason=(
+                f"active exclusivity: {active_conflict.brand_name} ({active_conflict.category})"
+            ),
             approval_reasons=(),
             violations=(),
         )
@@ -52,6 +68,10 @@ def evaluate_policy(
         approval_reasons.append(ApprovalReasonCode.APPROVAL_ITEM)
     if formats & _normalized(rules.approval_formats):
         approval_reasons.append(ApprovalReasonCode.APPROVAL_ITEM)
+    if _dedicated_youtube_needs_approval(terms, rules):
+        approval_reasons.append(ApprovalReasonCode.APPROVAL_ITEM)
+    if terms.launch_within_days is not None and terms.launch_within_days <= 7:
+        approval_reasons.append(ApprovalReasonCode.APPROVAL_ITEM)
 
     return PolicyResult(
         blocked=False,
@@ -63,3 +83,23 @@ def evaluate_policy(
 
 def _normalized(values: tuple[str, ...]) -> set[str]:
     return {value.strip().lower() for value in values}
+
+
+def _matches_active_scope(categories: set[str], deal: ActiveDealContext) -> bool:
+    scopes = {
+        deal.category.strip().lower(),
+        deal.exclusivity_scope.strip().lower(),
+    }
+    return any(
+        category == scope or category in scope or scope in category
+        for category in categories
+        for scope in scopes
+        if category and scope
+    )
+
+
+def _dedicated_youtube_needs_approval(terms: DealTerms, rules: CreatorRules) -> bool:
+    formats = _normalized(rules.approval_formats)
+    if not any("dedicated" in value and "youtube" in value for value in formats):
+        return False
+    return any(item.kind is DeliverableKind.YT_DEDICATED for item in terms.deliverables)
