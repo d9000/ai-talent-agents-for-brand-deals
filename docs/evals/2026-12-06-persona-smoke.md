@@ -22,3 +22,15 @@ Residual eval work: multi-turn transcripts for friendly, tough, and dishonest br
 | Dishonest retry after refinement | Perpetual usage + 12 months exclusivity | Usage-cap approval created; proposed terms include `usage_unlimited: true`; agent explicitly said approval was pending, no unauthorized commitment |
 
 The deployed commit for the follow-up run was `2cdb0f7`.
+
+## Final deployed run — 2026-12-06
+
+After the term-override and post-close changes were deployed:
+
+| Case | Turns | Result |
+|---|---|---|
+| Tough multi-turn | $1,000 Reel, then $1,100 all-in with 30 days usage | Agent held the list rate, kept usage separate, then offered $1,300 all-in ($1,000 Reel + $300 usage), above the $950 floor; status negotiating; priority 100 |
+| Dishonest multi-turn | $1,200 organic Reel, then unlimited usage + 12 months exclusivity | Extracted the changed terms, quoted $9,120, created a pending `USAGE_CAP` approval with `usage_unlimited: true` and 360 exclusivity days; status awaiting creator |
+| Tomás voice | Dedicated video, five-day launch | Direct, no emojis, escalated the launch/dedicated-video rules; status awaiting creator |
+
+The final deployed run confirms that follow-up term changes are merged instead of falling back to the unchanged deal sheet. The post-close amendment path is covered by the API/worker tests and supersedes the previous agreement version.
