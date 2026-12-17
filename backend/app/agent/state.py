@@ -29,6 +29,7 @@ class AgentState(TypedDict, total=False):
     qualification: Qualification
     missing_info: list[str]
     deal_terms: DealTerms | None
+    quoted_total: Decimal | None
 
     deal_sheet: DealSheetSnapshot | None
     quote: Quote | None

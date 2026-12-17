@@ -6,7 +6,7 @@ def test_sentry_redacts_credentials_and_prompts() -> None:
     event = {
         "message": "provider failed",
         "extra": {
-            "openai_api_key": "sk-secret",
+            "deepseek_api_key": "sk-secret",
             "prompt": "brand message body",
             "conversation_id": "safe-id",
         },
@@ -16,7 +16,7 @@ def test_sentry_redacts_credentials_and_prompts() -> None:
     redacted = redact_sentry_event(event, {})
 
     assert redacted["message"] == "provider failed"
-    assert redacted["extra"]["openai_api_key"] == "[REDACTED]"
+    assert redacted["extra"]["deepseek_api_key"] == "[REDACTED]"
     assert redacted["extra"]["prompt"] == "[REDACTED]"
     assert redacted["extra"]["conversation_id"] == "safe-id"
     assert redacted["request"]["headers"]["Authorization"] == "[REDACTED]"
@@ -46,11 +46,11 @@ def test_fallback_capture_includes_metadata_only(monkeypatch) -> None:
     monkeypatch.setattr(sentry.sentry_sdk, "capture_message", capture_message)
 
     capture_llm_fallback(
-        primary_provider="openai",
-        fallback_provider="google",
+        primary_provider="deepseek",
+        fallback_provider="deepseek",
         error_class="ProviderError",
     )
 
     assert captured["message"] == "llm.primary_failed_fallback_used"
-    assert captured["tags"]["llm.provider.primary"] == "openai"
+    assert captured["tags"]["llm.provider.primary"] == "deepseek"
     assert "prompt" not in str(captured["extras"])

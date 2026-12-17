@@ -35,8 +35,8 @@ flowchart TB
     end
 
     DB[(PostgreSQL<br/>domain + checkpoints + sessions)]
-    PRIMARY[Primary model API<br/>OpenAI]
-    FALLBACK[Fallback model API<br/>Google]
+    PRIMARY[Primary model API<br/>DeepSeek]
+    FALLBACK[Fallback model API<br/>DeepSeek Reasoner]
     SENTRY[Sentry]
 
     SPA -->|REST /api/v1| API

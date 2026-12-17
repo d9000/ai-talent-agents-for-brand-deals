@@ -73,9 +73,9 @@ async def decide(
     resume_message = await conversation_commands.create_message(
         session,
         conversation_id=approval.conversation_id,
-        author=MessageAuthor.CREATOR,
-        body=_resume_body(decision, free_text),
-        client_message_id=f"approval-resume:{approval.id}",
+        author=MessageAuthor.SYSTEM,
+        body="Creator decision recorded.",
+        client_message_id=f"approval-decision:{approval.id}",
     )
     resume_run = await conversation_commands.create_agent_run(
         session,
@@ -103,15 +103,3 @@ async def decide(
         agent_run_id=resume_run.id,
         agent_message_id=resume_message.id,
     )
-
-
-def _resume_body(decision: ApprovalDecisionType, free_text: str | None) -> str:
-    if decision is ApprovalDecisionType.APPROVE:
-        return "I approve these terms. Please confirm the deal and record the agreement."
-    if decision is ApprovalDecisionType.REJECT:
-        return (
-            "I cannot approve these terms. Do not accept them; "
-            "tell the brand we need to change the offer."
-        )
-    instruction = free_text.strip() if free_text and free_text.strip() else "use your judgment"
-    return f"I reviewed this and want to instruct you: {instruction} within my rules."

@@ -89,8 +89,8 @@ Rules:
 
 | Secret | Storage | Exposure |
 |---|---|---|
-| `OPENAI_API_KEY` | Server env | Never |
-| `GEMINI_API_KEY` | Server env | Never |
+| `DEEPSEEK_API_KEY` | Server env | Never |
+| `DEEPSEEK_API_KEY` | Server env | Never |
 | `DATABASE_URL` | Server env | Never |
 | `SESSION_SECRET` | Server env | Never |
 | `DEMO_PASSWORD` | Server env and README | Public by design |
@@ -141,7 +141,7 @@ Audit records include actor, action, entity, conversation, request ID, and a red
 
 ## 7.11 Data residency and provider risk
 
-OpenAI and Google receive conversation content to generate replies. The OpenAI API and the Gemini paid tier do not train on business content by default; the Gemini free tier does, so the demo must use a paid key. This is accepted for the demo because the data is synthetic and the product is an evaluation exercise.
+DeepSeek receives conversation content to generate replies. Review DeepSeek's current data-use terms for the account tier used in any deployment; the public demo uses synthetic data only. This is accepted for the demo because the data is synthetic and the product is an evaluation exercise.
 
 A real product would need:
 

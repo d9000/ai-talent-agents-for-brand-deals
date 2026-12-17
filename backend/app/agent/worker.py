@@ -9,8 +9,13 @@ from uuid import UUID, uuid4
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.extraction import apply_term_overrides, extract_terms
+from app.agent.extraction import (
+    apply_term_overrides,
+    extract_instruction_terms,
+    extract_terms,
+)
 from app.agent.graph import run_agent
+from app.agent.intent_rules import is_safe_acceptance
 from app.agent.llm_gateway import ModelGateway
 from app.agent.providers.errors import ProviderError
 from app.agent.providers.factory import build_gateway
@@ -114,21 +119,43 @@ async def run_agent_turn(
                 brand.name if brand is not None else "Brand",
                 conversation.current_offer_total is not None,
             )
+            quoted_total = await _current_quote_total(session, conversation.id)
             resume = await _resume_context(session, inbound)
             if resume is not None:
-                resume_decision, resume_text = resume
-                terms = await _terms_from_deal_sheet(session, conversation.id)
-                inbound_body = _resume_inbound_body(resume_decision, resume_text)
-            else:
-                resume_decision = None
-                terms = await extract_terms(
-                    gateway,
-                    inbound.body,
-                    tuple(item.kind.value for item in rate_card.items.values()),
+                approval_id, resume_decision, resume_text = resume
+                approval_row = await conversation_queries.get_approval(session, approval_id)
+                terms = (
+                    _terms_from_payload(approval_row.proposed_terms)
+                    if approval_row is not None
+                    else None
                 )
                 if terms is None:
                     terms = await _terms_from_deal_sheet(session, conversation.id)
-                if terms is not None:
+                if resume_decision == "instruct" and terms is not None:
+                    instruction = resume_text or ""
+                    changed_terms = await extract_instruction_terms(
+                        gateway,
+                        instruction,
+                        tuple(item.kind.value for item in rate_card.items.values()),
+                    )
+                    if changed_terms is not None:
+                        terms = _merge_instruction_terms(terms, changed_terms, instruction)
+                    else:
+                        terms = apply_term_overrides(terms, instruction)
+                inbound_body = _resume_inbound_body(resume_decision)
+            else:
+                resume_decision = None
+                if is_safe_acceptance(inbound.body, quoted_total):
+                    terms = await _terms_from_deal_sheet(session, conversation.id)
+                else:
+                    terms = await extract_terms(
+                        gateway,
+                        inbound.body,
+                        tuple(item.kind.value for item in rate_card.items.values()),
+                    )
+                if terms is None:
+                    terms = await _terms_from_deal_sheet(session, conversation.id)
+                if terms is not None and not is_safe_acceptance(inbound.body, quoted_total):
                     terms = apply_term_overrides(terms, inbound.body)
                     if post_close_agreement is not None:
                         base_terms = _terms_from_payload(post_close_agreement.terms)
@@ -147,6 +174,9 @@ async def run_agent_turn(
                 "creator_context": creator_context,
                 "conversation_context": conversation_context,
                 "deal_terms": terms,
+                "quoted_total": quoted_total,
+                "provider": run.provider,
+                "model": run.model,
                 "effort": run.effort,
                 "attempt": 0,
             }
@@ -384,30 +414,32 @@ async def _creator_context(
 async def _resume_context(
     session: AsyncSession,
     inbound: Any,
-) -> tuple[str, str | None] | None:
+) -> tuple[UUID, str, str | None] | None:
     marker = inbound.client_message_id or ""
-    if not marker.startswith("approval-resume:"):
+    if not marker.startswith("approval-decision:"):
         return None
     try:
-        approval_id = UUID(marker.removeprefix("approval-resume:"))
+        approval_id = UUID(marker.removeprefix("approval-decision:"))
     except ValueError:
         return None
     decision = await conversation_queries.get_approval_decision(session, approval_id)
     if decision is None:
         return None
-    return decision.decision, decision.free_text
+    return approval_id, decision.decision, decision.free_text
 
 
-def _resume_inbound_body(decision: str, free_text: str | None) -> str:
+def _resume_inbound_body(decision: str) -> str:
     if decision == "approve":
-        return "We accept the deal at the approved terms."
+        return "The creator approved the exact terms; we accept the deal."
     if decision == "reject":
         return (
-            "The creator rejected this exception. Tell the brand we cannot accept those terms "
-            "and keep the existing quote on the table."
+            "The creator rejected this exception. Tell the brand clearly that these terms "
+            "are not available; keep the existing quote and do not close."
         )
-    instruction = free_text.strip() if free_text and free_text.strip() else "use your judgment"
-    return f"The creator asked for a change: {instruction}. Reply to the brand with the next step."
+    return (
+        "The creator approved a revised counter. Present the quoted terms to the brand "
+        "in your own words; do not close until the brand confirms."
+    )
 
 
 async def _conversation_context(
@@ -440,6 +472,8 @@ async def _approval_snapshot(
         return None
     row = await conversation_queries.get_latest_approval(session, conversation_id)
     if row is None:
+        return None
+    if row.terms_hash != terms_hash(terms):
         return None
     return ApprovalSnapshot(
         reason_code=ApprovalReasonCode(row.reason_code),
@@ -708,6 +742,24 @@ def _terms_payload(terms: DealTerms, quote: Quote | None) -> dict[str, Any]:
     return payload
 
 
+async def _current_quote_total(session: AsyncSession, conversation_id: UUID) -> Decimal | None:
+    deal_sheet = await conversation_queries.get_deal_sheet(session, conversation_id)
+    if deal_sheet is None:
+        return None
+    version = await conversation_queries.get_deal_sheet_version(
+        session, deal_sheet.id, deal_sheet.current_version
+    )
+    if version is None or not version.terms:
+        return None
+    raw_total = version.terms.get("total")
+    if raw_total is None:
+        return None
+    try:
+        return Decimal(str(raw_total))
+    except ArithmeticError:
+        return None
+
+
 async def _terms_from_deal_sheet(session: AsyncSession, conversation_id: UUID) -> DealTerms | None:
     deal_sheet = await conversation_queries.get_deal_sheet(session, conversation_id)
     if deal_sheet is None:
@@ -755,6 +807,31 @@ def _terms_from_payload(payload: dict[str, Any]) -> DealTerms | None:
         formats=tuple(payload.get("formats") or ()),
         launch_within_days=payload.get("launch_within_days"),
         usage_unlimited=bool(payload.get("usage_unlimited")),
+        talking_points=tuple(payload.get("talking_points") or ()),
+    )
+
+
+def _merge_instruction_terms(
+    base: DealTerms,
+    changed: DealTerms,
+    instruction: str,
+) -> DealTerms:
+    deliverables = list(base.deliverables)
+    for item in changed.deliverables:
+        existing = next((entry for entry in deliverables if entry.kind is item.kind), None)
+        if existing is None:
+            deliverables.append(item)
+        else:
+            deliverables[deliverables.index(existing)] = item
+    overridden = apply_term_overrides(base, instruction)
+    return replace(
+        overridden,
+        deliverables=tuple(deliverables),
+        categories=changed.categories or base.categories,
+        formats=tuple(dict.fromkeys((*base.formats, *changed.formats))),
+        offer_total=changed.offer_total or base.offer_total,
+        usage_unlimited=overridden.usage_unlimited or changed.usage_unlimited,
+        talking_points=tuple(dict.fromkeys((*base.talking_points, *changed.talking_points))),
     )
 
 
@@ -795,6 +872,7 @@ def _merge_post_close_terms(
         formats=tuple(dict.fromkeys((*base.formats, *changed.formats))),
         offer_total=changed.offer_total or base.offer_total,
         usage_unlimited=overridden.usage_unlimited or changed.usage_unlimited,
+        talking_points=tuple(dict.fromkeys((*base.talking_points, *changed.talking_points))),
     )
 
 

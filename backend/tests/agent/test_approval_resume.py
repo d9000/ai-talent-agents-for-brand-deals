@@ -28,7 +28,7 @@ class FakeGateway:
         return ModelResult(
             text=text,
             tool_calls=(),
-            provider="openai",
+            provider="deepseek",
             model="fake-model",
             effort=request.effort,
             prompt_tokens=20,
@@ -121,8 +121,10 @@ async def _decide_and_resume(
         )
     assert conversation is not None
     assert run is not None and run.status == "completed"
-    assert any(message.author == "creator" for message in messages)
+    assert not any(message.author == "creator" for message in messages)
     assert any(message.author == "agent" for message in messages)
+    if free_text:
+        assert all(free_text not in message.body for message in messages)
     matching_agreements = [a for a in agreements if a.conversation_id == conversation_id]
     return result.agent_run_id, conversation.status, len(matching_agreements)
 
@@ -168,14 +170,7 @@ async def test_rejected_escalation_resumes_without_closing() -> None:
     assert agreements == 0
     async with session_factory() as session:
         approval = await session.get(Approval, approval_id)
-        resumed_messages = await conversation_queries.list_messages(
-            session, conversation_id, limit=20, offset=0
-        )
     assert approval is not None and approval.status == "rejected"
-    assert any(
-        message.client_message_id and message.client_message_id.startswith("approval-resume:")
-        for message in resumed_messages
-    )
 
 
 @pytest.mark.asyncio

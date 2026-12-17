@@ -259,7 +259,7 @@ Unique (`conversation_id`, `version`).
 | `id` | uuid pk | |
 | `conversation_id` | uuid fk | |
 | `inbound_message_id` | uuid fk unique | one run per inbound |
-| `provider` | text | openai, google |
+| `provider` | text | deepseek, deepseek |
 | `model` | text | |
 | `effort` | text | high, xhigh, medium |
 | `fallback_used` | boolean | |

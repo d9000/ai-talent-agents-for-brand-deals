@@ -1,42 +1,67 @@
 # AI Talent Agent for Brand Deals
 
-An AI manager for content creators: it handles brand outreach, qualifies offers, negotiates fee and terms, closes inside the creator's rules, and escalates everything else for approval.
+An AI talent manager for content creators. It handles inbound brand deals, qualifies the brand, negotiates fee and usage terms, closes only inside the creator's rules, escalates exceptions for creator approval, and resumes the conversation from the creator's decision.
 
-The app is implemented end to end: deterministic negotiation rules, approval-gated closing, live agent streaming with provider fallback, role-scoped product APIs, and the brand/creator UI. Approval decisions resume the agent from persisted state in a separate request, and full runs recover after a process restart.
-
-## For evaluators
+The project is a complete, deployed product surface: a deterministic negotiation core, DeepSeek-powered drafting and extraction, an approval-gated close, private creator decision workflow, live token streaming, provider fallback, role-scoped APIs, and a brand/creator React UI.
 
 **Live demo:** <https://web-production-b2b35b41.up.railway.app> · login `demo` / `change-me`
 
-The deployed app uses the submitter's own OpenAI and Gemini API keys. The keys live only in Railway server-side variables; they are never sent to the browser. The optional evaluator-key/settings-screen path was not chosen, so no key input is exposed in the UI.
+> The demo uses the submitter's DeepSeek key stored only in server-side environment variables. No API key is exposed to the browser. The demo database is for portfolio use; treat it as public and do not send confidential information.
 
-Suggested flow:
+## Why this project is interesting
 
-1. Sign in and open the **Brand desk**.
-2. Start a conversation with Lucía or Tomás, make an offer, then counter and push on usage/exclusivity.
-3. Switch to the creator view; review pending approvals and approve, reject, or instruct.
-4. Switch back to the brand; the agent resumes from the persisted decision.
-5. Open **Closed deals** to inspect final terms and uplift.
+- **Rules compute, the model communicates.** Prices, fees, policy checks, close decisions, term hashes, and agreement records are deterministic. DeepSeek Chat handles term extraction and drafting; DeepSeek Reasoner is the automatic fallback.
+- **Approval is a private channel.** Creator notes never enter the brand transcript. A hidden resume marker triggers the agent; the brand API filters decision and legacy resume rows. Approvals, rejections, and instructions resume the agent from persisted state in a separate request.
+- **Instructions become structured terms.** A creator can answer `Counter at $1,000 for the Reel. Do not accept $800.` The worker extracts the proposed change, merges it with the approval's terms, produces a new quote, and never exposes the private note.
+- **Closing is guarded.** Brand messages cannot close the deal when acceptance is negated (`We can't accept…`), when the sender impersonates the creator, when the message asks for a recap, or when the stated amount does not match the current quote. A closed agreement uses the exact terms from the accepted quote.
+- **Long conversations keep canonical state.** Payment terms, go-live window, and talking points are carried in the deal sheet and recap prompt rather than being lost in recent-message truncation.
+- **Operational hardening.** Single-origin Docker image, CI-gated Railway deployment, CSRF/session security, rate limits, audit logs, Sentry redaction, token streaming over SSE, circuit breakers, idempotent replay, and restart recovery.
 
-The app only needs a browser for evaluation. Do not add evaluator keys to the live app.
+## Evaluation-driven revision
+
+The first submission was reviewed in a live persona test. The feedback identified concrete failures, all of which are addressed in this revision with regression tests and live smoke runs:
+
+| Finding | Revision |
+|---|---|
+| Creator answers were ignored or still produced “checking”; only rejection worked | Structured instruction extraction and merging; approve/reject/instruct each have explicit prompt and resume behavior |
+| Creator private notes appeared in the brand chat | Decision notes live only in `approval_decisions.free_text`; public transcript rows are hidden and legacy resume rows are filtered |
+| “We can't accept $1,200” and creator impersonation closed deals; recap requests misrouted | Shared intent guards for negated acceptance, impersonation, recap, and amount matching against the current quote |
+| Recorded agreement could differ from the accepted quote | Acceptance uses the current quoted deal-sheet terms; cash/usage totals must match |
+| Long conversations lost payment, go-live, and talking points | Canonical deal terms retain payment terms, launch window, and talking points; recap prompts use them |
+| Licensing sentence repeated in nearly every reply; unapproved extras promised | Prompt rewritten to answer the actual question, mention usage/licenses only when relevant, and never promise tagging, draft review, or extras not in the quote |
+| Flow felt disjointed | Private decision queue, cleaner brand transcript, explicit approval-resume states, and a deterministic “checking” reply only while approval is actually pending |
+
+Full details: [`docs/evals/`](docs/evals/) and [`DECISIONS.md`](DECISIONS.md).
+
+## Model stack
+
+- **Primary:** `deepseek-chat` via DeepSeek's DeepSeek-compatible `/chat/completions` API.
+- **Fallback:** `deepseek-reasoner`, enabled automatically after provider failure/circuit open.
+- **One key:** `DEEPSEEK_API_KEY`; base URL and model IDs are configuration.
+- Both models support streaming and usage accounting. Prompts and model IDs are environment-configured in `.env.example`.
+
+The historical architecture records are kept in [`docs/hld/`](docs/hld/). Some earlier ADRs describe the original provider choice; ADR-003 and the model stack above reflect the final DeepSeek implementation.
+
+## Product walkthrough
+
+1. Sign in and open **Brand desk**.
+2. Start a conversation with Lucía or Tomás. A below-floor offer creates a pending approval; the agent replies that it is checking with the creator.
+3. Switch to the **creator view** for that creator. Open approvals, inspect the proposed terms and reason, then approve, reject, or send an instruction.
+4. Switch back to the brand. The brand sees only the creator's outcome in the negotiation; private notes never appear. Approval confirms the exact terms; instruction presents a revised counter without closing; rejection keeps the quote open.
+5. If the brand accepts the current quoted total, the conversation closes and the agreement is recorded. Ask for a recap at any time to see canonical payment, go-live, and talking-point terms.
+6. Open **Closed deals** to inspect final terms and uplift.
 
 ## Local run
 
 ```bash
 cp .env.example .env
-# add your OPENAI_API_KEY and GEMINI_API_KEY to .env
+# Put DEEPSEEK_API_KEY in .env; never commit it.
 docker compose up --build
 ```
 
-Open <http://localhost:8000>. This single command starts API, PostgreSQL with seed data, and the built frontend; no separate frontend service is required. The demo login is `demo` / `change-me`.
+Open <http://localhost:8000>. The single command starts the API, PostgreSQL with seed data, and the built frontend. Demo login: `demo` / `change-me`. Postgres is exposed on `localhost:5433`.
 
-Postgres is exposed on `localhost:5433` to avoid colliding with a local Postgres on 5432; `.env.example` uses that port.
-
-Sign in through the app; API sessions are cookie-based.
-
-## Local development
-
-### Backend
+### Local development
 
 ```bash
 docker compose up -d db
@@ -46,8 +71,6 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-### Frontend
-
 ```bash
 cd frontend
 npm install
@@ -56,17 +79,15 @@ npm run dev
 
 Vite runs on <http://localhost:5173> and proxies `/api`, `/healthz`, and `/readyz` to the backend.
 
-## API
+## API overview
 
 Base path: `/api/v1`.
 
-- `POST /auth/login` sets the session cookie and returns the CSRF token.
+- `POST /auth/login` sets the session cookie and returns a CSRF token.
 - Mutations require `X-CSRF-Token` from login or `GET /auth/me`.
-- Implemented: auth and role switching, creators, rate cards/rules/voice, conversations and messages, live deal sheets, approvals and decisions, agreements, post-close amendments, and idempotency replay.
-- Agent runs execute in a background worker through the provider gateway. SSE streams token deltas, message completion, deal-sheet, approval, and error events. Runs left in progress are resumed from Postgres after a restart.
-- Model and effort are configuration only: change `LLM_PRIMARY_MODEL`, `LLM_PRIMARY_EFFORT`, `LLM_FALLBACK_MODEL`, or `LLM_FALLBACK_EFFORT` in `.env` and recreate the web container. No code change is required. The same variables control Railway.
-
-## Health and metadata
+- Resources: auth and acting role, creators, rate cards/rules/voice, conversations and messages, live deal sheets, approvals and decisions, agreements, post-close amendments, idempotency replay, system info.
+- `GET /conversations/{id}/events` streams token deltas, message lifecycle, deal-sheet, approval, status, and error events.
+- Agent runs execute in a background worker. Runs left in progress are recovered from PostgreSQL after a restart.
 
 | Endpoint | Purpose |
 |---|---|
@@ -76,7 +97,7 @@ Base path: `/api/v1`.
 
 ## Configuration
 
-Every environment variable is listed below and in [`.env.example`](.env.example). Environment variables are read only through `backend/app/config.py`; model IDs and effort levels are configuration, not code.
+All configuration is read in `backend/app/config.py`; `.env.example` lists every variable with safe defaults.
 
 | Variable | Required | Purpose |
 |---|---|---|
@@ -85,20 +106,18 @@ Every environment variable is listed below and in [`.env.example`](.env.example)
 | `APP_VERSION` | yes | Health/version and Sentry release |
 | `PORT` | yes | Uvicorn port |
 | `LOG_LEVEL` | yes | `INFO` in production |
-| `DATABASE_URL` | yes | PostgreSQL URL; `postgres://` and `postgresql://` are normalized to asyncpg |
+| `DATABASE_URL` | yes | PostgreSQL URL; `postgres://` is normalized to asyncpg |
 | `DEMO_USERNAME` | yes | Demo login |
-| `DEMO_PASSWORD` | yes | Demo password; published in this README |
-| `OPENAI_API_KEY` | primary | OpenAI server-side key |
-| `OPENAI_BASE_URL` | no | OpenAI API base |
-| `LLM_PRIMARY_PROVIDER` | yes | `openai` |
-| `LLM_PRIMARY_MODEL` | yes | `gpt-6.2-sol` |
-| `LLM_PRIMARY_EFFORT` | yes | `high` |
-| `GEMINI_API_KEY` | fallback | Google server-side key |
-| `GEMINI_BASE_URL` | no | Gemini API base |
-| `LLM_FALLBACK_PROVIDER` | yes | `google` |
-| `LLM_FALLBACK_MODEL` | yes | `gemini-4-hydrogen` |
-| `LLM_FALLBACK_EFFORT` | yes | `xhigh` |
-| `LLM_FALLBACK_ENABLED` | yes | `true` in production |
+| `DEMO_PASSWORD` | yes | Demo password |
+| `DEEPSEEK_API_KEY` | yes | DeepSeek server-side key |
+| `DEEPSEEK_BASE_URL` | no | DeepSeek API base, default `https://api.deepseek.com` |
+| `LLM_PRIMARY_PROVIDER` | yes | `deepseek` |
+| `LLM_PRIMARY_MODEL` | yes | `deepseek-chat` |
+| `LLM_PRIMARY_EFFORT` | yes | Effort recorded for primary calls |
+| `LLM_FALLBACK_PROVIDER` | yes | `deepseek` |
+| `LLM_FALLBACK_MODEL` | yes | `deepseek-reasoner` |
+| `LLM_FALLBACK_EFFORT` | yes | Effort recorded for fallback calls |
+| `LLM_FALLBACK_ENABLED` | yes | Enable fallback after primary failure |
 | `LLM_TEMPERATURE` | no | Omit for reasoning models |
 | `LLM_MAX_OUTPUT_TOKENS` | yes | Per-call output cap |
 | `LLM_PRIMARY_TIMEOUT_SECONDS` | yes | Primary total timeout |
@@ -106,12 +125,7 @@ Every environment variable is listed below and in [`.env.example`](.env.example)
 | `LLM_PRIMARY_TTFT_TIMEOUT_SECONDS` | yes | Primary first-token timeout |
 | `LLM_FALLBACK_TTFT_TIMEOUT_SECONDS` | yes | Fallback first-token timeout |
 | `LLM_PRIMARY_RETRIES` | yes | Retries before fallback |
-| `LLM_PRIMARY_INPUT_PRICE` | no | Primary input $/1M tokens |
-| `LLM_PRIMARY_CACHED_INPUT_PRICE` | no | Primary cached input $/1M tokens |
-| `LLM_PRIMARY_OUTPUT_PRICE` | no | Primary output $/1M tokens |
-| `LLM_FALLBACK_INPUT_PRICE` | no | Fallback input $/1M tokens |
-| `LLM_FALLBACK_CACHED_INPUT_PRICE` | no | Fallback cached input $/1M tokens |
-| `LLM_FALLBACK_OUTPUT_PRICE` | no | Fallback output $/1M tokens |
+| `LLM_*_INPUT_PRICE`, `LLM_*_CACHED_INPUT_PRICE`, `LLM_*_OUTPUT_PRICE` | no | USD per 1M tokens for cost accounting |
 | `LLM_CIRCUIT_FAILURES` | yes | Failures before circuit opens |
 | `LLM_CIRCUIT_COOLDOWN_SECONDS` | yes | Circuit cooldown |
 | `SENTRY_DSN` | no | Empty disables Sentry |
@@ -125,30 +139,7 @@ Every environment variable is listed below and in [`.env.example`](.env.example)
 | `RUN_MIGRATIONS_ON_STARTUP` | yes | Run Alembic before Uvicorn |
 | `FRONTEND_DIST_DIR` | no | Override the built frontend path |
 
-`.env.example` contains the same names with safe placeholders. `.env` is gitignored; it is not in Git history. Never commit keys. To use another model/effort, change only the corresponding environment variables and restart the service.
-
-## Model choice
-
-The app uses OpenAI GPT-6.2 Sol as the primary model and Google Gemini 4 Hydrogen as the fallback. Both model IDs and reasoning effort levels are environment-configured; the deployed app uses the submitter's own server-side keys. The decision and price comparison are recorded in [`DECISIONS.md`](DECISIONS.md) ADR-003 and ADR-005. Persona evaluation results are in [`docs/evals/2026-12-06-persona-smoke.md`](docs/evals/2026-12-06-persona-smoke.md).
-
-## Repository layout
-
-```text
-backend/
-  app/
-    api/            # routers and dependency injection
-    controllers/    # anemic request handlers
-    schemas/        # Pydantic boundary models
-    queries/        # async SQLAlchemy reads
-    db/             # session, models, Alembic migrations
-    middleware/     # request IDs
-    lib/            # logging, Sentry, problem responses
-    types/          # Result and domain errors
-  tests/
-frontend/
-  src/              # React shell
-docs/hld/           # system context, architecture, agent, data, API, UI, security
-```
+`.env` is gitignored. Never commit API keys. Change `.env`/Railway variables and restart to swap models or prices.
 
 ## Quality gates
 
@@ -168,42 +159,34 @@ npm run build
 
 ## Deployment
 
-Live demo: <https://web-production-b2b35b41.up.railway.app> · login `demo` / `change-me`.
+The Railway service runs the single-origin Docker image with Railway PostgreSQL. Migrations and seed run from the container entrypoint after the health check. Railway's **Wait for CI** setting is enabled, so the service deploys only after GitHub Actions passes.
 
-The Railway service runs the single-origin Docker image with Railway Postgres. The configured primary is OpenAI GPT-6.2 Sol and the fallback is Gemini 4 Hydrogen. Both are live: the deployed app has been verified on GPT-6.2 Sol with automatic fallback available. Migrations and seed run from the container entrypoint.
+Manual Railway setup:
 
-### GitHub status
-
-The Railway `web` service is connected to `d9000/ai-talent-agents-for-brand-deals` on `main`. Railway **Wait for CI** is enabled, so pushes deploy only after the GitHub Actions workflow succeeds.
-
-### Manual Railway deployment
-
-`railway.json` builds the single-origin Docker image and checks `/readyz`. Create one web service from this repository and one PostgreSQL service, then set:
-
-- `DATABASE_URL=${{Postgres.DATABASE_URL}}` (the app normalizes Railway's `postgres://` URL)
+- `DATABASE_URL=${{Postgres.DATABASE_URL}}`
 - `APP_ENV=production`
 - `APP_ORIGIN=https://<public-domain>`
-- `OPENAI_API_KEY`, `GEMINI_API_KEY`, and the model settings from `.env.example`
+- `DEEPSEEK_API_KEY=<server-side key>` plus model settings from `.env.example`
 - `RUN_MIGRATIONS_ON_STARTUP=true`, `SEED_ON_STARTUP=true`
 
-Enable Railway's **Wait for CI** setting on the service so it deploys only after the GitHub Actions workflow passes. The app serves the SPA and API from the same origin; no separate frontend service is needed.
+## Repository layout
 
-## Status
+```text
+backend/
+  app/
+    agent/          # graph nodes, intent guards, extraction, prompts, worker, gateways
+    api/            # routers and dependency injection
+    commands/       # domain mutations
+    controllers/    # request handlers
+    queries/        # async SQLAlchemy reads
+    db/             # session, models, Alembic migrations, seed
+    rules/          # pricing, discount, escalation, close, terms, inbox scoring
+    workflows/      # conversation and approval orchestration
+  tests/            # unit, API, worker, approval resume, evaluator regressions
+frontend/           # React + TypeScript single-origin SPA
+docs/               # HLD, ADRs, evaluation notes
+```
 
-| Area | Status |
-|---|---|
-| Runtime and health checks | Done |
-| Single-origin Docker build | Done |
-| PostgreSQL readiness | Done |
-| Architecture contracts (gateway, SSE, agent) | Done |
-| Domain schema and migrations | Done |
-| Idempotent seed (creators, rate cards, conversations) | Done |
-| Agent rules and deterministic LangGraph core | Done |
-| HTTP API contracts (auth, creators, conversations, approvals) | Done |
-| Brand and creator UI | Done |
-| Provider gateway, retry/fallback, circuit breaker, agent worker, SSE | Done (live keys required) |
-| Persona evaluation, active-deal checks, inbox scoring, post-close amendments, restart recovery | Done |
-| Idempotency-key replay | Done |
-| Security controls (sessions, CSRF, headers, limits, audit logs) | Done |
-| Approval decision resumes the agent from persisted state | Done |
-| Deployment URL | https://web-production-b2b35b41.up.railway.app |
+## License
+
+MIT. See [`LICENSE`](LICENSE).

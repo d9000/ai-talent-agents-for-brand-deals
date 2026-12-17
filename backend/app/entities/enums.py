@@ -90,6 +90,7 @@ class ActorType(StrEnum):
 class ModelProvider(StrEnum):
     OPENAI = "openai"
     GOOGLE = "google"
+    DEEPSEEK = "deepseek"
 
 
 class EffortLevel(StrEnum):

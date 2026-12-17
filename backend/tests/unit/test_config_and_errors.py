@@ -9,8 +9,7 @@ def test_settings_production_flag_and_frontend_path() -> None:
         _env_file=None,
         app_env="production",
         app_version="9.9.9",
-        openai_api_key=None,
-        gemini_api_key=None,
+        deepseek_api_key=None,
     )
 
     assert settings.is_production is True

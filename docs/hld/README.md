@@ -1,6 +1,8 @@
 # High-Level Design — AI Talent Agent for Brand Deals
 
-**Status:** Draft v0.1 · 2026-12-01
+**Status:** Final revision v0.2 · 2026-12-06
+
+> **Revision note:** These HLD pages were written during the initial build. The final implementation uses **DeepSeek Chat (`deepseek-chat`)** as primary and **DeepSeek Reasoner (`deepseek-reasoner`)** as fallback through one server-side `DEEPSEEK_API_KEY`; see `docs/hld/08-llm-gateway-fallback.md`, `DECISIONS.md` ADR-003/005/007, and the README. Where older pages still describe two providers or two keys, the final DeepSeek stack and ADR-007 win.
 
 **Owner:** Daniel
 
@@ -24,7 +26,7 @@ This HLD covers the full solution: system context, architecture, agent, data, AP
 - **Backend:** async FastAPI, horizontal layers, Pydantic boundaries, SQLAlchemy 2 + asyncpg + Alembic.
 - **Agent:** LangGraph explicit state machine with a Postgres checkpointer; tools call deterministic domain layers.
 - **Data:** PostgreSQL is the product source of truth; LangGraph checkpoints are agent memory only.
-- **Models:** OpenAI primary, Gemini fallback, through one gateway; failures reported to Sentry.
+- **Models:** DeepSeek primary, DeepSeek Reasoner fallback, through one gateway; failures reported to Sentry.
 - **Safety:** a deterministic close gate enforces the challenge's mandatory rule; approvals bind to a canonical terms hash.
 - **Runtime:** one Docker Compose command locally; one single-origin container plus Postgres on Railway in production.
 
@@ -42,7 +44,7 @@ This HLD covers the full solution: system context, architecture, agent, data, AP
 | 05 | [API contracts](05-api-contracts.md) | REST, SSE, auth, errors, idempotency, OpenAPI |
 | 06 | [Frontend design](06-frontend-design.md) | Screens, states, streaming, creator view, accessibility |
 | 07 | [Security and auth](07-security-auth.md) | Threat model, sessions, CSRF, secrets, prompt injection |
-| 08 | [LLM gateway and fallback](08-llm-gateway-fallback.md) | OpenAI to Gemini fallback, retries, circuit breaker, Sentry |
+| 08 | [LLM gateway and fallback](08-llm-gateway-fallback.md) | DeepSeek to DeepSeek Reasoner fallback, retries, circuit breaker, Sentry |
 | 09 | [Deployment and operations](09-deployment-operations.md) | Compose, Railway, env vars, runbook, cost controls |
 | 10 | [Testing and evaluation](10-testing-evaluation.md) | Test pyramid, must-have gates, personas, acceptance |
 | 11 | [Open decisions](11-open-decisions.md) | Product decisions and proposed defaults |

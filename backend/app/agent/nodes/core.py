@@ -1,6 +1,13 @@
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 
+from app.agent.intent_rules import (
+    asks_for_recap,
+    is_impersonating_creator,
+    is_negated_acceptance,
+    is_safe_acceptance,
+    mentions_acceptance,
+)
 from app.agent.llm_gateway import ModelChunk, ModelGateway, ModelRequest, ModelResult
 from app.agent.prompts.draft import build_draft_messages
 from app.agent.state import AgentState
@@ -14,20 +21,27 @@ AsyncNode = Callable[[AgentState], Awaitable[AgentState]]
 
 
 def classify(state: AgentState) -> AgentState:
-    body = state.get("inbound_body", "").strip().lower()
+    body = state.get("inbound_body", "").strip().lower().replace("’", "'")
     conversation = state.get("conversation_context")
+    quoted_total = state.get("quoted_total")
 
-    if not body:
+    if not body or is_impersonating_creator(body):
         intent = Intent.OTHER
     elif any(
         token in body
         for token in ("click here", "unsubscribe", "crypto bonus", "casino bonus", "seo services")
     ):
         intent = Intent.SPAM
-    elif any(token in body for token in ("not interested", "walk away", "pass on this")):
+    elif is_negated_acceptance(body) or any(
+        token in body for token in ("not interested", "walk away", "pass on this")
+    ):
         intent = Intent.DECLINE
-    elif any(token in body for token in ("accept", "agreed", "deal at", "we have a deal")):
+    elif asks_for_recap(body):
+        intent = Intent.QUESTION
+    elif is_safe_acceptance(body, quoted_total):
         intent = Intent.ACCEPT
+    elif mentions_acceptance(body) and "$" in body:
+        intent = Intent.COUNTER_OFFER
     elif "$" in body or "budget" in body or "offer" in body or "rate" in body:
         intent = (
             Intent.COUNTER_OFFER
@@ -103,11 +117,19 @@ def ask_info(state: AgentState) -> AgentState:
 
 
 def decline(state: AgentState) -> AgentState:
+    qualification = state.get("qualification")
+    blocked = qualification.blocked_category if qualification is not None else None
     updated = state.copy()
-    updated["draft"] = (
-        "Thanks for reaching out. This category isn't a fit for the creator's current "
-        "partnerships, so we'll pass on this one."
-    )
+    if blocked:
+        updated["draft"] = (
+            "Thanks for reaching out. This category isn't a fit for the creator's current "
+            "partnerships, so we'll pass on this one."
+        )
+    else:
+        updated["draft"] = (
+            "Understood — thanks for letting me know. I'll leave the offer with you and "
+            "we can revisit if the scope changes."
+        )
     return updated
 
 
@@ -138,6 +160,20 @@ def make_draft_node(
     on_reset: Callable[[], None] | None = None,
 ) -> AsyncNode:
     async def draft(state: AgentState) -> AgentState:
+        approval = state.get("approval")
+        policy = state.get("policy")
+        resume = state.get("resume_decision")
+        needs_approval = resume not in {"approve", "reject", "instruct"} and (
+            (approval is not None and approval.status is ApprovalStatus.PENDING)
+            or (approval is None and policy is not None and bool(policy.approval_reasons))
+        )
+        if needs_approval:
+            updated = state.copy()
+            updated["draft"] = (
+                "Thanks for the details. This needs the creator's approval before I can "
+                "confirm, so I'm checking with them now and will follow up here."
+            )
+            return updated
         request = ModelRequest(
             messages=build_draft_messages(state),
             effort=state.get("effort") or "high",

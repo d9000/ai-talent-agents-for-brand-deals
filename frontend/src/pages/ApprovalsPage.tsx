@@ -246,7 +246,7 @@ function ApprovalCard({
           htmlFor={`instruction-${approval.id}`}
           className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted"
         >
-          Instruction or note
+          Private instruction (never shown to the brand)
         </label>
         <Textarea
           id={`instruction-${approval.id}`}

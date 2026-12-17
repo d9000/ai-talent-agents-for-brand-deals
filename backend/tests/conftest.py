@@ -17,8 +17,7 @@ from app.entities.enums import DeliverableKind, RateUnit
 from app.lib.rate_limit import rate_limiter
 
 os.environ.setdefault("APP_ENV", "test")
-os.environ["OPENAI_API_KEY"] = ""
-os.environ["GEMINI_API_KEY"] = ""
+os.environ["DEEPSEEK_API_KEY"] = ""
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if TEST_DATABASE_URL:
     os.environ["DATABASE_URL"] = TEST_DATABASE_URL

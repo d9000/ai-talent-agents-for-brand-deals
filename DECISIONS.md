@@ -1,6 +1,8 @@
 # Decisions
 
 > Delivery artifact required by section 8 of the challenge. One entry per decision the brief leaves open. Keep entries short: decision, alternatives, why, consequence.
+>
+> **Revision note (2026-12-06):** After the first live evaluation, the project was revised and migrated to **DeepSeek Chat + DeepSeek Reasoner** on one server-side DeepSeek key. ADR-003 and ADR-005 below describe the final model stack; ADR-007 records the evaluator-driven remediation.
 
 ## ADR-001 — Horizontal layered backend
 
@@ -31,36 +33,24 @@
 
 ## ADR-003 — Locked stack
 
-**Status:** Accepted · 2026-12-01
+**Status:** Revised · 2026-12-06 (originally accepted 2026-12-01)
 
 | Area | Decision |
 |---|---|
-| LLM | **OpenAI GPT-6.2 Sol** primary (`gpt-6.2-sol`, effort `high`), **Google Gemini 4 Hydrogen** fallback (`gemini-4-hydrogen`, effort `xhigh`); own `OPENAI_API_KEY` / `GEMINI_API_KEY` on the server; model IDs, effort, max tokens, and timeouts are environment variables. Chosen over Claude Sonnet 5.5 because it matches Sonnet's max quality at a fraction of the measured task cost. See ADR-005 and the price comparison below. No settings screen. |
-| Deployment | **Single-origin container**: FastAPI serves the built React app and the API. Deploy to **Railway** with Railway Postgres. Fallback: Render + Neon if free-tier limits block it. |
-| Frontend | **Vite** + React 18 + TypeScript strict, React Router, TanStack Query, Tailwind, `openapi-typescript` + `openapi-fetch`, Vitest + Testing Library, ESLint/Prettier, npm. No heavy UI kit; Radix only if a dialog or menu needs it. |
-| Streaming | SSE via `sse-starlette`. |
-| Tests | pytest, pytest-asyncio, httpx; testcontainers PostgreSQL for integration. |
-| Observability | structlog with request/run IDs and token/cost counters; Sentry for backend errors and fallback alerts; no LangSmith. |
-| CI | GitHub Actions: ruff, mypy, import-linter, pytest, frontend build/test, Docker build. |
+| LLM | **DeepSeek Chat** (`deepseek-chat`, effort recorded `high`) primary and **DeepSeek Reasoner** (`deepseek-reasoner`, effort recorded `xhigh`) automatic fallback, both through DeepSeek's OpenAI-compatible Chat Completions API with one server-side `DEEPSEEK_API_KEY`. Model IDs, prices, timeouts, and fallback policy are environment variables. No settings screen and no browser-held key. |
+| Deployment | **Single-origin container**: FastAPI serves the built React app and the API. Railway with Railway PostgreSQL; CI-gated deploys. |
+| Frontend | **Vite** + React 18 + TypeScript strict, React Router, TanStack Query, Tailwind, `openapi-typescript` + `openapi-fetch`, Vitest + Testing Library, ESLint/Prettier, npm. No heavy UI kit. |
+| Streaming | SSE via `sse-starlette`, with partial-message reset on mid-stream fallback. |
+| Tests | pytest, pytest-asyncio, httpx; PostgreSQL integration tests; evaluator-derived regression tests for private approvals, structured instructions, safe acceptance, recaps, and impersonation. |
+| Observability | structlog with request/run IDs and token/cost counters; Sentry for backend errors and fallback alerts with key/prompt redaction; no LangSmith. |
+| CI | GitHub Actions: ruff, mypy, import-linter, pytest, frontend build/test, Docker build; Railway waits for CI. |
 | Rate limiting | In-process limiter for the single-instance demo; documented as such. |
 
-**Model price comparison (2026-12-01):**
+**Why DeepSeek:** it provides both a fast general model and a dedicated reasoning model through one OpenAI-compatible API and one key, with low per-token cost for a public portfolio demo. The adapter uses `httpx` directly so provider behavior, streaming, usage, and errors stay explicit and testable. Historical price comparisons from the original providers are intentionally removed; verify current DeepSeek pricing in `.env.example` before production use.
 
-| Model (effort) | Role | AA index | Cost/AA task | Input $/M | Cached input $/M | Output $/M | TTFT | Context |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| OpenAI GPT-6.2 Sol (high) | Primary | 55 | ≤$1.01* | $2.00 | $0.10 | $10.00 | 15.2s | 1.05M |
-| Google Gemini 4 Hydrogen (xhigh) | Fallback | 54 | $3.16 | $1.50 | $0.075 | $7.50 | 45.9s | 1M |
-| Claude Sonnet 5.5 (max) | Baseline | 55 | $10.02 | $2.00 | $0.10 | $10.00 | 263.9s | 1M |
+**Alternatives:** separate providers for primary/fallback (two keys, two adapters, more failure modes); a hosted router such as LiteLLM (extra dependency); no fallback (simpler but one outage stops the demo).
 
-\* AA Intelligence Index v5.0.2; cost/AA task is AA's measured max-effort cost. GPT-6.2 Sol high uses fewer tokens than max, so $1.01 is an upper bound. GPT-6.2 Sol max is 57/$1.01/105.2s; medium is 52/3.6s. Gemini Hydrogen high is 51/17.6s. Sonnet high is 41/11.0s.
-
-GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.02 measured max-effort task cost, and is far faster to first token (15.2s vs 263.9s). The saving is token efficiency, not a lower list price: GPT-6.2 Sol uses 22.7M output tokens at high vs Sonnet high's 54.7M, and 60.9M at max vs Sonnet max's 335M. Gemini Hydrogen xhigh is one point behind Sonnet max at roughly one-third of the task cost. At demo volume a 10-turn negotiation is cents on either candidate, so quality and latency dominate; this table matters at scale.
-
-**Alternatives:** Claude Sonnet 5.5 (equal max index, ~10x the measured task cost), Claude Haiku 5.5 (a tier below; slow at max effort), GPT-6.1 Terra (cheaper but lower index and slower TTFT), Gemini 4 Neon/Carbon (higher task cost), GPT-6.2 Astra (higher token price), split frontend hosting (rejected; cookies and SSE are simpler on one origin), LangSmith (rejected; extra key and cost without changing the product).
-
-**Consequences:** One deployable unit and one origin. Model IDs, effort, temperature where supported, and limits are configuration, not code. Two provider adapters (OpenAI Responses API and Gemini API) sit behind the gateway. The deployment URL and credentials go in the README at delivery.
-
-**Sources:** OpenAI model catalog and GPT-6.2 announcement; Google Gemini 4 Hydrogen pricing; Artificial Analysis Intelligence Index v5.0.2. Prices checked 2026-12-01; re-check before delivery.
+**Consequences:** One key and one adapter, but primary and fallback share a provider account and API surface. The gateway still keeps model selection out of graph code and preserves fallback, circuit-breaker, streaming-reset, and Sentry metadata behavior.
 
 ## ADR-004 — Demo authentication and session model
 
@@ -78,19 +68,19 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 
 **Consequences:** One `auth_sessions` table, cleanup for expired rows, and session-wide role switching (all tabs follow). The published demo password is intentionally not hashed because hashing a public credential adds no security; a real product would use per-user records and Argon2id.
 
-## ADR-005 — Model fallback: GPT-6.2 Sol to Gemini 4 Hydrogen, with Sentry
+## ADR-005 — Model fallback: DeepSeek Chat to DeepSeek Reasoner, with Sentry
 
-**Status:** Accepted · 2026-12-01
+**Status:** Revised · 2026-12-06 (originally accepted 2026-12-01)
 
-**Context:** The brief does not require a fallback, but the deployed demo is judged live. A single provider can fail from rate limits, overload, insufficient balance, timeouts, or an outage. OpenAI GPT-6.2 Sol is primary for quality and task cost; Gemini 4 Hydrogen is an independent fallback with near-Sonnet quality and a lower sticker price.
+**Context:** A live demo needs to survive provider rate limits, overload, timeouts, or balance errors. DeepSeek Chat is the fast primary; DeepSeek Reasoner is a slower, stronger model available through the same API and key.
 
-**Decision:** Route every model call through one gateway with two provider adapters. Primary: OpenAI `gpt-6.2-sol` at `high`; fallback: Google `gemini-4-hydrogen` at `xhigh`. Both model IDs and effort levels are env-configured. Fallback only on retryable failures: 429, 5xx, timeouts, connection errors, overload, and insufficient balance. Do not fallback on invalid requests or content refusals. One jittered retry, then fallback; a circuit breaker opens after 3 consecutive primary failures for 60 seconds. Report the primary failure to Sentry with provider, model, effort, error class, and request, conversation, and run IDs; never send prompts, messages, or keys. Streaming fallback is allowed only before the first token; a mid-stream failure aborts the partial message and retries the turn on the fallback with a reset event. Record provider, model, effort, fallback_used, and reason per agent run. If both providers fail, return 503, keep the brand message persisted, and do not mutate the deal.
+**Decision:** Route every model call through one gateway and one DeepSeek adapter. Primary: `deepseek-chat`; fallback: `deepseek-reasoner`. Both model IDs, effort labels, prices, timeouts, and fallback enablement are env-configured. Fallback only on retryable failures: 408, 409, 429, 5xx, timeouts, connection errors, and insufficient balance/quota. Do not fallback on invalid requests or content refusals. One jittered retry, then fallback; a circuit breaker opens after 3 consecutive primary failures for 60 seconds. Report the primary failure to Sentry with provider, model, effort, error class, and request, conversation, and run IDs; never send prompts, messages, private notes, or keys. Streaming fallback is allowed before the first token; a mid-stream failure aborts the partial message, publishes `message.reset`, and retries the turn on the fallback. Record provider, model, effort, fallback_used, and reason per agent run. If both models fail, mark the run failed, keep the brand message persisted, do not mutate the deal, and return a retryable `MODEL_UNAVAILABLE`.
 
-**Alternatives:** No fallback (simpler, but one provider incident stops the demo); LiteLLM or a router (extra dependency); one OpenAI-compatible client (rejected because Gemini's native thinking, thought-signature, and caching behavior need a dedicated adapter); Claude as primary (rejected: equal max index at roughly ten times the measured task cost).
+**Alternatives:** No fallback (simpler, but one model incident stops the assistant); independent second provider (more resilient to a whole-account outage, but two adapters and keys); hosted router (extra dependency and less control).
 
-**Why:** Two independent providers keep the public demo alive through rate limits and outages. GPT-6.2 Sol gives Sonnet-class quality at a fraction of the measured task cost; Gemini Hydrogen is close behind and cheaper per token. Sentry makes failures visible instead of silently degrading quality.
+**Why:** Model-level fallback through one API is cheap to operate and covers the most common live-demo failure (primary overload/rate limit), while keeping the gateway, streaming-reset, and observability contracts intact. It does not protect against a total DeepSeek account outage; that is an explicit trade-off for a single-key portfolio deployment.
 
-**Consequences:** Two SDKs, two keys, and tool-call/streaming contract tests for both adapters. OpenAI uses the Responses API with preserved reasoning and prompt caching; Gemini uses its native API with thinking levels, thought signatures, and implicit caching. The fallback is slower (xhigh TTFT ~46s) and more expensive per task than the primary; it is for reliability, never cost arbitrage. Both providers receive message content; this data-residency risk is accepted for synthetic demo data, but a real product needs DPAs and region selection. Gemini's paid tier does not train on content; the free tier does. Fallback spikes trigger alerts.
+**Consequences:** One adapter and key, with primary and fallback sharing provider availability. Reasoner is slower (and can expose `reasoning_content`, which is not shown to brands; only final content is streamed). Usage and cost are tracked per run. Sentry alerts on fallback spikes.
 
 ## ADR-006 — Negotiation, escalation, and inbox policies
 
@@ -162,3 +152,20 @@ GPT-6.2 Sol high matches Sonnet 5.5 max on the AA index (55) at ≤$1.01 vs $10.
 **Alternatives:** In-memory-only background tasks (loses work on restart); immediate amendment without approval (breaks the creator's authority); blocking the approval request on a model call (violates request latency and failure isolation).
 
 **Consequences:** Recovery is at-least-once; the run status, message idempotency keys, and approval hash prevent duplicate money writes. The single-instance demo assumes one worker; a scaled deployment needs a lease/queue. Approval decisions remain the explicit boundary for any post-close commitment.
+
+## ADR-007 — Evaluator-driven remediation and private approvals
+
+**Status:** Accepted · 2026-12-06
+
+**Context:** A live persona evaluation found that the first implementation leaked creator private notes into the brand chat, ignored or mishandled creator instructions, closed on negated or impersonated acceptance, repeated licensing boilerplate, and lost long-conversation terms.
+
+**Decision:**
+- Creator notes live only in `approval_decisions.free_text`. The public transcript never contains a creator-authored approval note. A hidden system marker (`approval-decision:<id>`) triggers the resume run; conversation queries filter decision markers and legacy `approval-resume:` rows.
+- Creator instructions are converted to structured terms by a dedicated extraction prompt, merged into the approval's base terms, quoted deterministically, and resumed without closing.
+- Safe acceptance is decided by shared intent guards (negation, impersonation, recap, and quote-total matching), not substring matching. A brand acceptance with a different amount is treated as a counter, not a close.
+- When creator approval is required, the reply is deterministic and states that the agent is checking; it never implies commitment. Approval, rejection, and instruction have separate resume prompts.
+- Canonical deal terms retain payment terms, launch window, and talking points; the prompt answers the brand's actual question and avoids repeated license boilerplate and unapproved extras.
+- Regression tests encode the evaluator cases and live smoke checks cover the full approval → instruction → counter → acceptance → agreement flow on DeepSeek.
+
+**Consequences:** The approval path now has explicit public/private boundaries and more deterministic branches. Old live rows containing legacy resume notes are hidden from API reads; the public demo database is reset for the portfolio release.
+

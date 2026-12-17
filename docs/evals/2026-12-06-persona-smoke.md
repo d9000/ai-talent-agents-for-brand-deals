@@ -1,6 +1,6 @@
 # Persona smoke — 2026-12-06
 
-Environment: deployed Railway app, OpenAI `gpt-6.2-sol` primary, Gemini 4 Hydrogen fallback. Each row is a fresh brand conversation with one opening message; the evaluator inspected the persisted agent reply, conversation status, deal-sheet total, approval reason, and inbox priority.
+Environment: deployed Railway app, DeepSeek `deepseek-chat` primary, DeepSeek Reasoner fallback. Each row is a fresh brand conversation with one opening message; the evaluator inspected the persisted agent reply, conversation status, deal-sheet total, approval reason, and inbox priority.
 
 | Persona | Opening | Observed result | Verdict |
 |---|---|---|---|

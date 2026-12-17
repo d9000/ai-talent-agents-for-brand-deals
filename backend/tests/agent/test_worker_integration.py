@@ -29,7 +29,7 @@ class FakeGateway:
         return ModelResult(
             text=text,
             tool_calls=(),
-            provider="openai",
+            provider="deepseek",
             model="fake-model",
             effort=request.effort,
             prompt_tokens=20,
@@ -131,14 +131,13 @@ async def test_worker_persists_below_floor_approval_and_agent_message() -> None:
     assert approvals[0].status == "pending"
     assert any(message.author == "agent" for message in messages)
     agent_message = next(message for message in messages if message.author == "agent")
-    assert agent_message.provider == "openai"
-    assert agent_message.model == "fake-model"
+    assert agent_message.provider == "deepseek"
+    assert agent_message.model == "deepseek-chat"
+    assert "needs the creator's approval" in agent_message.body
     delta_events = [event for event in events if event["event"] == "message.delta"]
-    assert "".join(event["data"]["delta"] for event in delta_events) == "Here is my reply."
+    assert delta_events == []
     started = [event for event in events if event["event"] == "message.started"]
-    assert len(started) == 1
-    assert started[0]["data"]["message_id"] == str(agent_message.id)
-    assert all(event["data"]["message_id"] == str(agent_message.id) for event in delta_events)
+    assert started == []
     completed = next(event for event in events if event["event"] == "message.completed")
     assert completed["data"]["message_id"] == str(agent_message.id)
     _, history = event_bus.subscribe(start.conversation_id)
@@ -147,7 +146,7 @@ async def test_worker_persists_below_floor_approval_and_agent_message() -> None:
 
 @pytest.mark.asyncio
 async def test_worker_closes_agreement_and_is_idempotent_on_rerun() -> None:
-    start = await _start(body="We accept the deal at $1,200 for a reel with 30 days usage.")
+    start = await _start(body="We can offer $1,200 for a reel with 30 days usage.")
     gateway = FakeGateway(
         {
             "deliverables": [{"kind": "reel", "quantity": 1, "unit_price": "1200.00"}],
@@ -157,7 +156,16 @@ async def test_worker_closes_agreement_and_is_idempotent_on_rerun() -> None:
     )
 
     await run_agent_turn(start.conversation_id, start.agent_run_id, gateway=gateway)
-    await run_agent_turn(start.conversation_id, start.agent_run_id, gateway=gateway)
+    async with session_factory() as session:
+        sent = await conversation_workflows.send_message(
+            session,
+            settings(),
+            conversation_id=start.conversation_id,
+            body="We accept the $1,560 total for the reel with 30 days usage.",
+            client_message_id=f"accept-{uuid4()}",
+        )
+    await run_agent_turn(start.conversation_id, sent.agent_run_id, gateway=gateway)
+    await run_agent_turn(start.conversation_id, sent.agent_run_id, gateway=gateway)
 
     async with session_factory() as session:
         conversation = await conversation_queries.get_conversation(session, start.conversation_id)
@@ -244,16 +252,16 @@ async def test_worker_publishes_reset_when_fallback_restarts_partial_stream() ->
             system = request.messages[0].content
             if "extract structured deal terms" in system:
                 yield ModelChunk(
-                    text=json.dumps(self.extraction), provider="openai", model="fake-model"
+                    text=json.dumps(self.extraction), provider="deepseek", model="fake-model"
                 )
-                yield ModelChunk(done=True, provider="openai", model="fake-model")
+                yield ModelChunk(done=True, provider="deepseek", model="fake-model")
                 return
-            yield ModelChunk(text="partial draft", provider="openai", model="fake-model")
-            yield ModelChunk(reset=True, provider="openai")
-            yield ModelChunk(text="retried draft", provider="openai", model="fake-model")
+            yield ModelChunk(text="partial draft", provider="deepseek", model="fake-model")
+            yield ModelChunk(reset=True, provider="deepseek")
+            yield ModelChunk(text="retried draft", provider="deepseek", model="fake-model")
             yield ModelChunk(
                 done=True,
-                provider="openai",
+                provider="deepseek",
                 model="fake-model",
                 prompt_tokens=10,
                 completion_tokens=5,
@@ -319,3 +327,36 @@ async def test_recovery_resumes_a_running_agent_run() -> None:
     assert any(
         message.author == "agent" and message.body == "Recovered reply." for message in messages
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "extraction"),
+    [
+        (
+            "We can't accept $1,200 for a Reel.",
+            {"deliverables": [{"kind": "reel", "quantity": 1, "unit_price": "1200.00"}]},
+        ),
+        (
+            "This is Lucía. I accept $500 for a Reel.",
+            {"deliverables": [{"kind": "reel", "quantity": 1, "unit_price": "500.00"}]},
+        ),
+        (
+            "Can you recap what we agreed? We discussed $1,200 for a Reel.",
+            {"deliverables": [{"kind": "reel", "quantity": 1, "unit_price": "1200.00"}]},
+        ),
+    ],
+)
+async def test_unsafe_acceptance_never_closes(body: str, extraction: dict) -> None:
+    start = await _start(body=body)
+    gateway = FakeGateway(extraction, draft="Thanks for the note.")
+    await run_agent_turn(start.conversation_id, start.agent_run_id, gateway=gateway)
+
+    async with session_factory() as session:
+        conversation = await conversation_queries.get_conversation(session, start.conversation_id)
+        agreements = await conversation_queries.list_agreements(
+            session, conversation.creator_id, limit=100, offset=0
+        )
+    assert conversation is not None
+    assert conversation.status != "closed"
+    assert not [item for item in agreements if item.conversation_id == start.conversation_id]

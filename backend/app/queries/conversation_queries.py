@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -68,7 +68,7 @@ async def list_messages(
     return (
         await session.scalars(
             select(Message)
-            .where(Message.conversation_id == conversation_id)
+            .where(Message.conversation_id == conversation_id, _visible_message())
             .order_by(Message.created_at, Message.id)
             .limit(limit)
             .offset(offset)
@@ -82,9 +82,17 @@ async def get_last_message(
 ) -> Message | None:
     return await session.scalar(
         select(Message)
-        .where(Message.conversation_id == conversation_id)
+        .where(Message.conversation_id == conversation_id, _visible_message())
         .order_by(Message.created_at.desc(), Message.id.desc())
         .limit(1)
+    )
+
+
+def _visible_message() -> ColumnElement[bool]:
+    return and_(
+        Message.client_message_id.is_(None)
+        | ~Message.client_message_id.like("approval-decision:%")
+        & ~Message.client_message_id.like("approval-resume:%")
     )
 
 

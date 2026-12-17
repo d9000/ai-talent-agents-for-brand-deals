@@ -23,16 +23,14 @@ class Settings(BaseSettings):
     demo_username: str = "demo"
     demo_password: str = "change-me"
 
-    openai_api_key: SecretStr | None = None
-    openai_base_url: str = "https://api.openai.com/v1"
-    gemini_api_key: SecretStr | None = None
-    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    deepseek_api_key: SecretStr | None = None
+    deepseek_base_url: str = "https://api.deepseek.com"
 
-    llm_primary_provider: str = "openai"
-    llm_primary_model: str = "gpt-6.2-sol"
+    llm_primary_provider: str = "deepseek"
+    llm_primary_model: str = "deepseek-chat"
     llm_primary_effort: str = "high"
-    llm_fallback_provider: str = "google"
-    llm_fallback_model: str = "gemini-4-hydrogen"
+    llm_fallback_provider: str = "deepseek"
+    llm_fallback_model: str = "deepseek-reasoner"
     llm_fallback_effort: str = "xhigh"
     llm_fallback_enabled: bool = True
     llm_temperature: float | None = None
@@ -42,12 +40,12 @@ class Settings(BaseSettings):
     llm_primary_ttft_timeout_seconds: int = 30
     llm_fallback_ttft_timeout_seconds: int = 60
     llm_primary_retries: int = 1
-    llm_primary_input_price: Decimal = Decimal("2.00")
-    llm_primary_cached_input_price: Decimal = Decimal("0.10")
-    llm_primary_output_price: Decimal = Decimal("10.00")
-    llm_fallback_input_price: Decimal = Decimal("1.50")
-    llm_fallback_cached_input_price: Decimal = Decimal("0.075")
-    llm_fallback_output_price: Decimal = Decimal("7.50")
+    llm_primary_input_price: Decimal = Decimal("0.27")
+    llm_primary_cached_input_price: Decimal = Decimal("0.07")
+    llm_primary_output_price: Decimal = Decimal("1.10")
+    llm_fallback_input_price: Decimal = Decimal("0.55")
+    llm_fallback_cached_input_price: Decimal = Decimal("0.14")
+    llm_fallback_output_price: Decimal = Decimal("2.19")
     llm_circuit_failures: int = 3
     llm_circuit_cooldown_seconds: int = 60
 

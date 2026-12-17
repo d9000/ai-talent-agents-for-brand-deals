@@ -69,15 +69,15 @@ flowchart LR
 | `DATABASE_URL` | yes | PostgreSQL connection string |
 | `DEMO_USERNAME` | yes | Demo login |
 | `DEMO_PASSWORD` | yes | Demo password, published in README |
-| `OPENAI_API_KEY` | yes | Primary provider key |
-| `OPENAI_BASE_URL` | no | Primary API base URL |
-| `LLM_PRIMARY_PROVIDER` | yes | `openai` |
-| `LLM_PRIMARY_MODEL` | yes | `gpt-6.2-sol` |
+| `DEEPSEEK_API_KEY` | yes | Primary provider key |
+| `DEEPSEEK_BASE_URL` | no | Primary API base URL |
+| `LLM_PRIMARY_PROVIDER` | yes | `deepseek` |
+| `LLM_PRIMARY_MODEL` | yes | `deepseek-chat` |
 | `LLM_PRIMARY_EFFORT` | yes | `high` |
-| `GEMINI_API_KEY` | yes | Fallback provider key |
-| `GEMINI_BASE_URL` | no | Fallback API base URL |
-| `LLM_FALLBACK_PROVIDER` | yes | `google` |
-| `LLM_FALLBACK_MODEL` | yes | `gemini-4-hydrogen` |
+| `DEEPSEEK_API_KEY` | yes | Fallback provider key |
+| `DEEPSEEK_BASE_URL` | no | Fallback API base URL |
+| `LLM_FALLBACK_PROVIDER` | yes | `deepseek` |
+| `LLM_FALLBACK_MODEL` | yes | `deepseek-reasoner` |
 | `LLM_FALLBACK_EFFORT` | yes | `xhigh` |
 | `LLM_FALLBACK_ENABLED` | yes | `true` in production |
 | `LLM_TEMPERATURE` | no | Optional; omit for reasoning models |
@@ -159,8 +159,8 @@ No secrets in CI logs. Provider keys are not required for unit and integration t
 ### Fallback spike
 
 1. Check Sentry for the primary error class.
-2. Confirm OpenAI status and quota.
-3. If the primary key is out of balance, rotate or top up; the app keeps serving on Gemini.
+2. Confirm DeepSeek status and quota.
+3. If the DeepSeek account is out of balance, top up or rotate `DEEPSEEK_API_KEY`; fallback to DeepSeek Reasoner requires the same account to be funded.
 4. Watch latency and quality; the fallback is not the target model.
 
 ### Both providers fail

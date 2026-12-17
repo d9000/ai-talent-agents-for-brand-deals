@@ -3,10 +3,9 @@ from uuid import uuid4
 import pytest
 
 from app.agent.llm_gateway import StubModelGateway
+from app.agent.providers.deepseek import DeepSeekGateway
 from app.agent.providers.factory import build_gateway
 from app.agent.providers.fallback import FallbackGateway
-from app.agent.providers.gemini import GeminiGateway
-from app.agent.providers.openai import OpenAIGateway
 from app.agent.runner import GraphAgentRunner, StubAgentRunner
 from app.config import Settings
 from app.entities.auth import Principal
@@ -28,36 +27,37 @@ def _settings(**overrides: object) -> Settings:
 async def test_factory_builds_fallback_primary_and_fallback_only() -> None:
     both = build_gateway(
         _settings(
-            openai_api_key="openai-key",
-            gemini_api_key="gemini-key",
-            llm_primary_model="gpt-test",
-            llm_fallback_model="gemini-test",
+            deepseek_api_key="deepseek-key",
+            llm_primary_model="deepseek-chat",
+            llm_fallback_model="deepseek-reasoner",
         )
     )
     assert isinstance(both, FallbackGateway)
 
     primary = build_gateway(
         _settings(
-            openai_api_key="openai-key",
-            gemini_api_key="",
-            llm_primary_model="gpt-test",
+            deepseek_api_key="deepseek-key",
+            llm_fallback_model="",
+            llm_primary_model="deepseek-chat",
         )
     )
-    assert isinstance(primary, OpenAIGateway)
+    assert isinstance(primary, DeepSeekGateway)
 
     fallback = build_gateway(
         _settings(
-            openai_api_key="",
-            gemini_api_key="gemini-key",
-            llm_fallback_model="gemini-test",
+            deepseek_api_key="deepseek-key",
+            llm_primary_model="",
+            llm_fallback_model="deepseek-reasoner",
         )
     )
-    assert isinstance(fallback, GeminiGateway)
+    assert isinstance(fallback, DeepSeekGateway)
 
     assert (
         build_gateway(
             _settings(
-                openai_api_key="", gemini_api_key="", llm_primary_model="", llm_fallback_model=""
+                deepseek_api_key="",
+                llm_primary_model="",
+                llm_fallback_model="",
             )
         )
         is None

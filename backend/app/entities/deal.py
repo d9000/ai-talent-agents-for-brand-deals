@@ -25,6 +25,7 @@ class DealTerms:
     offer_total: Decimal | None = None
     launch_within_days: int | None = None
     usage_unlimited: bool = False
+    talking_points: tuple[str, ...] = ()
 
     @property
     def has_deliverables(self) -> bool:

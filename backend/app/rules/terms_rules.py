@@ -25,6 +25,10 @@ def canonical_terms(terms: DealTerms) -> dict[str, Any]:
         canonical["launch_within_days"] = terms.launch_within_days
     if terms.usage_unlimited:
         canonical["usage_unlimited"] = True
+    if terms.talking_points:
+        canonical["talking_points"] = sorted(
+            point.strip().lower() for point in terms.talking_points
+        )
     return canonical
 
 
